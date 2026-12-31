@@ -11,7 +11,7 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue)
 
-**作者 Author:** [Veibai](https://github.com/Veibai217/) · **工程与文档协作:** WorkBuddy AI (Kimi)
+**作者 Author:** [Veibai](https://github.com/Veibai217/) · **工程与文档协作:** Kimi
 
 </div>
 
