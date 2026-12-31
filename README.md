@@ -133,7 +133,7 @@ flowchart TB
 技术栈：
 
 - **UI**：Kotlin 2.0.21 + Jetpack Compose BOM `2024.12.01` + Material 3（图标全部来自核心图标集或项目内 VectorDrawable，避免 `material-icons-extended` 带来的冗余）。
-- **JVM 运行时**：OpenJDK 17 / 21 / 25 的 Android bionic 构建（Pojav / MojoLauncher 运行时格式），通过 OpenJDK 官方启动器接口 `libjli.so` 的 `JLI_Launch`（内部以 2MB 栈新线程调用 `JNI_CreateJavaVM`）内嵌于 `:game` 进程；启动前清理 ART 信号链、绝不加载 `libjsig.so`、以 `RTLD_LAZY | RTLD_GLOBAL` 预载核心库，无需 root、无需执行外部二进制文件（规避 Android 10+ 对应用私有目录 `execve` 的 SELinux 限制）。
+- **JVM 运行时**：OpenJDK 17 / 21 / 25 的 Android bionic 构建（Pojav / MojoLauncher 运行时格式），应用 `AndroidManifest.xml` 关闭 Scudo 堆指针标记（`android:allowNativeHeapPointerTagging="false"` 与 `android:memtagMode="off"`，兼容 HotSpot 与 JNI native 指针处理），并通过 OpenJDK 官方启动器接口 `libjli.so` 的 `JLI_Launch`（内部以 2MB 栈新线程调用 `JNI_CreateJavaVM`）内嵌于 `:game` 进程；启动前清理 ART 信号链、绝不加载 `libjsig.so`、以 `RTLD_LAZY | RTLD_GLOBAL` 预载核心库，无需 root、无需执行外部二进制文件（规避 Android 10+ 对应用私有目录 `execve` 的 SELinux 限制）。
 - **原生桥**：NDK 27 + CMake 交叉编译（支持 `arm64-v8a`、`armeabi-v7a`、`x86_64`）。完整可复现源码与构建脚本位于 [`bridge-native/`](bridge-native/README.md)。
 
 ---

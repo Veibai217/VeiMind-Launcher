@@ -129,7 +129,7 @@ flowchart TB
 ```
 
 - **Language & UI:** Kotlin 2.0.21, Jetpack Compose BOM `2024.12.01`, Material 3.
-- **Embedded JVM:** OpenJDK 17/21/25 built for Android bionic, loaded in-process inside the isolated `:game` process via OpenJDK's official launcher interface `JLI_Launch` from `libjli.so` (which spawns a fresh 2MB-stack thread for `JNI_CreateJavaVM`). Before launch it clears ART signal handlers, never preloads `libjsig.so`, and preloads core runtime libs with `RTLD_LAZY | RTLD_GLOBAL`. No root, no external process `exec` (which Android 10+ SELinux blocks inside app data dirs).
+- **Embedded JVM:** OpenJDK 17/21/25 built for Android bionic, loaded in-process inside the isolated `:game` process with bionic Scudo heap pointer tagging disabled in the manifest (`android:allowNativeHeapPointerTagging="false"`, `android:memtagMode="off"` for HotSpot/JNI pointer compatibility) via OpenJDK's official launcher interface `JLI_Launch` from `libjli.so` (which spawns a fresh 2MB-stack thread for `JNI_CreateJavaVM`). Before launch it clears ART signal handlers, never preloads `libjsig.so`, and preloads core runtime libs with `RTLD_LAZY | RTLD_GLOBAL`. No root, no external process `exec` (which Android 10+ SELinux blocks inside app data dirs).
 - **Native bridge:** Cross-compiled with Android NDK 27 + CMake for `arm64-v8a`, `armeabi-v7a`, and `x86_64`. Sources and reproducible build scripts are included under [`bridge-native/`](bridge-native/README.md).
 
 ---
