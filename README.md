@@ -268,6 +268,7 @@ ART（Android 应用层）与内嵌的 HotSpot（运行 Mindustry 的 JVM）在�
    - **游戏控制**：卡片底部可直接切换软键盘、「优雅退出」（优先使用）与「强制结束进程」（卡死时使用）；若启动失败或异常退出，卡片会自动展开并展示「复制诊断报告」按钮。
    - **内存安全护栏（防 LMK 强杀）**：游戏日志里的 `[RAM] Available: x GB` 打印的是 JVM 最大堆上限（`Runtime.maxMemory()`），**不是手机剩余内存**。手机端 JVM 堆过高（如 3G/4G）叠加原生纹理与驱动内存极易触发系统低内存回收（LMK）直接 SIGKILL 进程（无任何 Java 报错栈）。启动器内置 `HeapSafety` 护栏：按设备总内存与当前剩余内存自动压低超限 `-Xmx`（上限一般不超过 2G，10G+ 内存机型放宽至 3G），并显式限制 `-XX:MaxDirectMemorySize`（128–256MB），防止 NIO 直接缓冲无限膨胀。建议实例内存选择 **1G~1.5G**。
    - **崩溃黑匣子与退出根因分析**：JVM 内置 `VmlExitDiagnostics`（拦截 `System.exit` 记录调用栈、包装默认未捕获异常处理器、关机钩子），报告**直接同步写盘并通过 Socket IPC 发送**，不再依赖容易随进程退出丢失的 stdout 管道；同时启动器用 Android `ApplicationExitInfo` 查询真实死因（区分 LMK 低内存强杀、原生信号崩溃并附系统 Tombstone 调用栈、ANR、正常退出码 0），并自动收录 Mindustry 自身写到 `.local/share/Mindustry/crash_*.txt` 的崩溃报告。**正常退出（exit 0）不再误报「异常退出」红卡**；异常退出时弹窗第一屏与日志诊断页直接显示中文根因摘要与异常栈。
+   - **软件画布安全悬浮层（兼容 MIUI 驱动隔离）**：为避免 `GameActivity` 的 Android 渲染线程与内嵌 HotSpot 的 EGL 上下文冲突（MIUI `libMiGL`），窗口保持软件绘制，游戏画面则走独立的原生 `SurfaceView` 层不受影响。悬浮层遵循 `OverlayRenderPolicy`：关闭所有滚动条橡皮筋回弹发光（`LocalOverscrollConfiguration = null`，避免其内部 `DrawGlowOverscrollModifier` 调用软件画布不支持的 `Canvas.drawRenderNode` 导致界面线程崩溃）、阴影高度全部置 0、不使用选择放大镜与独立 Dialog 窗口（改为行内确认面板）；并内置 ART 界面线程异常记录（`crashes/vml-art-crash.txt`），若发生界面层异常会在报告第一屏给出完整栈。
 
 3. **请一并告诉我们的信息**
    - 你启动的版本号（例如 `v160.9`）与 Java 运行时版本（17/21/25）。

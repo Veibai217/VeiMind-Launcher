@@ -190,7 +190,8 @@ class GameSession(private val activity: GameActivity) {
         // Remove stale per-session exit diagnostics from previous runs so analysis never reads old files
         listOf(
             "crashes/vml-jvm-exit.txt", "crashes/vml-shutdown-hook.txt", "crashes/vml-exit-analysis.txt",
-            "crashes/vml-uncaught-latest.txt", "crashes/vml-bootstrap-crash.txt", "crashes/vml-mindustry-crash-latest.txt"
+            "crashes/vml-uncaught-latest.txt", "crashes/vml-bootstrap-crash.txt", "crashes/vml-mindustry-crash-latest.txt",
+            "crashes/vml-art-crash.txt"
         ).forEach { runCatching { File(dataDir, it).delete() } }
         RunningGameTracker.clearLastReport()
         RunningGameTracker.markRunning(appContext, activity.intent.getStringExtra(EXTRA_INSTANCE_ID).orEmpty(), Process.myPid(), dataDir)

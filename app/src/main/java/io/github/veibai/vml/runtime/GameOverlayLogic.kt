@@ -3,6 +3,28 @@ package io.github.veibai.vml.runtime
 import kotlin.math.max
 
 /**
+ * Software-canvas rendering policy for GameActivity's Compose HUD overlay.
+ *
+ * GameActivity intentionally disables window hardware acceleration to avoid MIUI libMiGL /
+ * RenderThread conflicts with the embedded HotSpot GLES context. On a software Canvas,
+ * Canvas.drawRenderNode() throws IllegalArgumentException("Software rendering doesn't support
+ * drawRenderNode") and crashes the ART main thread, killing the entire :game process.
+ *
+ * Verified crash trace on MIUI Android 12/13:
+ *   DrawGlowOverscrollModifier.draw -> GraphicsLayer -> Canvas.drawRenderNode -> ViewRootImpl.drawSoftware.
+ * Therefore overscroll effects, non-zero shadow elevations, selection magnifiers and separate
+ * hardware Dialog windows must all remain disabled in GameHudOverlay.
+ */
+object OverlayRenderPolicy {
+    const val SHADOW_ELEVATION_DP = 0f
+    const val TONAL_ELEVATION_DP = 0f
+    const val BUTTON_SHADOW_ELEVATION_DP = 0f
+    const val ALLOW_OVERSCROLL = false
+    const val ALLOW_SELECTION_MAGNIFIER = false
+    const val USE_SEPARATE_DIALOG_WINDOW = false
+}
+
+/**
  * Pure-Kotlin helpers for game overlay log sanitization, boot-completion detection and
  * floating bubble / draggable log card geometry. Kept free of Android/Compose imports
  * so they are directly verifiable with local JVM unit tests.

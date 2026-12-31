@@ -88,10 +88,12 @@ object ExitAnalyzer {
         uncaughtText: String? = null,
         requestedHeapMb: Int? = null,
         effectiveHeapMb: Int? = null,
-        availRamMb: Long = 0L
+        availRamMb: Long = 0L,
+        artCrashText: String? = null
     ): Classification {
         val cleanCrash = mindustryCrashText?.takeIf { it.isNotBlank() }
-        val cleanUncaught = uncaughtText?.takeIf { it.isNotBlank() }
+        val cleanArtCrash = artCrashText?.takeIf { it.isNotBlank() }
+        val cleanUncaught = uncaughtText?.takeIf { it.isNotBlank() } ?: cleanArtCrash
 
         // 1. Confirmed orderly exit with status 0 and no crash report -> normal exit (do not alert as crash).
         val osSaysCleanExit = osExit != null &&
@@ -113,6 +115,8 @@ object ExitAnalyzer {
             val primaryTrace = cleanCrash ?: cleanUncaught ?: jvmExitText.orEmpty()
             val excLine = firstExceptionLine(primaryTrace)
             val headline = when {
+                cleanArtCrash != null && excLine != null ->
+                    "启动器悬浮界面（Android 界面线程）发生异常导致进程退出：$excLine"
                 excLine != null && (excLine.contains("Exception") || excLine.contains("Error")) ->
                     "Java 异常导致游戏退出：$excLine"
                 nonZeroJvmExit ->

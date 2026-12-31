@@ -145,4 +145,33 @@ class HeapAndExitAnalysisTests {
         ownFile.setLastModified(newCrash.lastModified() + 60_000L)
         assertEquals(newCrash.absolutePath, ExitAnalyzer.findLatestMindustryCrashFile(dataDir, System.currentTimeMillis())?.absolutePath)
     }
+
+    @Test
+    fun artCrash_withReason4ClassifiesAsJavaExceptionWithExactStackAndHeadline() {
+        val artStack = """
+            ART uncaught exception on thread: main
+            java.lang.IllegalArgumentException: Software rendering doesn't support drawRenderNode
+            	at android.graphics.Canvas.drawRenderNode(Canvas.java:2343)
+            	at androidx.compose.foundation.DrawGlowOverscrollModifier.draw(AndroidEdgeEffectOverscroll.kt:100)
+        """.trimIndent()
+        val c = ExitAnalyzer.classify(
+            osExit = ExitAnalyzer.OsExitRecord(reason = ExitAnalyzer.REASON_CRASH, status = 0, description = "crash"),
+            jvmExitCode = null, jvmExitText = null, hasShutdownHook = false, mindustryCrashText = null,
+            artCrashText = artStack
+        )
+        assertEquals(ExitAnalyzer.Kind.JAVA_EXCEPTION, c.kind)
+        assertFalse(c.isNormalExit)
+        assertTrue(c.headline.contains("drawRenderNode"))
+        assertTrue(c.details.contains("Canvas.drawRenderNode"))
+    }
+
+    @Test
+    fun overlayRenderPolicy_softwareCanvasGuardsNeverReEnabled() {
+        assertEquals(0f, io.github.veibai.vml.runtime.OverlayRenderPolicy.SHADOW_ELEVATION_DP)
+        assertEquals(0f, io.github.veibai.vml.runtime.OverlayRenderPolicy.TONAL_ELEVATION_DP)
+        assertEquals(0f, io.github.veibai.vml.runtime.OverlayRenderPolicy.BUTTON_SHADOW_ELEVATION_DP)
+        assertFalse(io.github.veibai.vml.runtime.OverlayRenderPolicy.ALLOW_OVERSCROLL)
+        assertFalse(io.github.veibai.vml.runtime.OverlayRenderPolicy.ALLOW_SELECTION_MAGNIFIER)
+        assertFalse(io.github.veibai.vml.runtime.OverlayRenderPolicy.USE_SEPARATE_DIALOG_WINDOW)
+    }
 }

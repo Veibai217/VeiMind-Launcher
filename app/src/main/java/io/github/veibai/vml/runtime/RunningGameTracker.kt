@@ -163,6 +163,7 @@ object RunningGameTracker {
                 ?: Regex("""code=(\d+)""").find(jvmExitText)?.groupValues?.get(1)?.toIntOrNull()
             val hookText = readFreshFile(dataDir, "crashes/vml-shutdown-hook.txt", sinceMs, 20_000)
             val hasShutdownHook = hookText.isNotBlank()
+            val artCrashText = readFreshFile(dataDir, "crashes/vml-art-crash.txt", sinceMs, 32_000)
             val uncaughtText = readFreshFile(dataDir, "crashes/vml-uncaught-latest.txt", sinceMs, 32_000)
                 .ifBlank { readFreshFile(dataDir, "crashes/vml-bootstrap-crash.txt", sinceMs, 32_000) }
             val mindCrashFile = ExitAnalyzer.findLatestMindustryCrashFile(dataDir, sinceMs)
@@ -183,7 +184,8 @@ object RunningGameTracker {
                 uncaughtText = uncaughtText,
                 requestedHeapMb = heapMb,
                 effectiveHeapMb = heapMb,
-                availRamMb = availMb
+                availRamMb = availMb,
+                artCrashText = artCrashText
             )
 
             val analysisBody = buildString {
@@ -216,6 +218,12 @@ object RunningGameTracker {
         sb.appendLine("Data directory: ${dataDir.absolutePath}")
         val effHeap = parseHeapFromVmLog(dataDir)
         if (effHeap != null) sb.appendLine("JVM Max Heap (-Xmx): $effHeap MB")
+
+        val artCrashFile = File(dataDir, "crashes/vml-art-crash.txt")
+        if (artCrashFile.isFile && now - artCrashFile.lastModified() < 24L * 3600_000L) {
+            sb.appendLine("\n=== Android UI Thread Crash (vml-art-crash.txt) ===")
+            sb.appendLine(ExitAnalyzer.readFileCapped(artCrashFile, 16_000))
+        }
 
         val mindCrash = ExitAnalyzer.findLatestMindustryCrashFile(dataDir, now - 12L * 3600L * 1000L)
         if (mindCrash != null) {

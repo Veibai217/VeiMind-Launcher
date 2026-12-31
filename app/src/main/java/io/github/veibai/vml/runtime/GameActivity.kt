@@ -36,6 +36,8 @@ class GameActivity : ComponentActivity() {
         applyImmersiveMode()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        installArtCrashRecorder()
+
         RunningGameTracker.markRunning(this, intent.getStringExtra(GameSession.EXTRA_INSTANCE_ID).orEmpty(), android.os.Process.myPid())
         session = GameSession(this)
         surfaceView = GameSurfaceView(this, session)
@@ -115,6 +117,48 @@ class GameActivity : ComponentActivity() {
         runOnUiThread {
             val imm = getSystemService(InputMethodManager::class.java)
             imm?.hideSoftInputFromWindow(surfaceView.windowToken, 0)
+        }
+    }
+
+    /**
+     * Records ART-side uncaught exceptions (e.g. Compose software-canvas drawing errors) to a synced
+     * file on disk before chaining to Android's default handler. HotSpot JVM threads are unaffected
+     * because embedded HotSpot has its own JavaVM and ThreadGroup outside ART.
+     */
+    private fun installArtCrashRecorder() {
+        runCatching {
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            if (previous is ArtCrashHandler) return@runCatching
+            val dataDirPath = intent.getStringExtra(GameSession.EXTRA_DATA_DIR).orEmpty()
+            Thread.setDefaultUncaughtExceptionHandler(ArtCrashHandler(previous, dataDirPath))
+        }
+    }
+
+    private class ArtCrashHandler(
+        private val previous: Thread.UncaughtExceptionHandler?,
+        private val dataDirPath: String
+    ) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(t: Thread, e: Throwable) {
+            try {
+                val sw = java.io.StringWriter()
+                e.printStackTrace(java.io.PrintWriter(sw))
+                val trace = buildString {
+                    appendLine("ART uncaught exception on thread: ${t.name} at ${java.util.Date()}")
+                    appendLine(sw.toString())
+                }
+                android.util.Log.e("VML-ArtCrash", trace)
+                if (dataDirPath.isNotBlank()) {
+                    val crashDir = java.io.File(dataDirPath, "crashes").apply { mkdirs() }
+                    java.io.FileOutputStream(java.io.File(crashDir, "vml-art-crash.txt")).use { fos ->
+                        fos.write(trace.toByteArray(Charsets.UTF_8))
+                        fos.flush()
+                        runCatching { fos.fd.sync() }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                previous?.uncaughtException(t, e)
+            }
         }
     }
 

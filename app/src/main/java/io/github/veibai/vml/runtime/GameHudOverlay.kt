@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -33,9 +34,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -97,6 +96,7 @@ private val OverlayErr = Color(0xFFFF8A80)
  *   the screen (or fling down) and release to fold it back into the floating bubble.
  * - Errors force the card open so crash diagnostics are immediately reachable.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun GameHudOverlay(
     session: GameSession,
@@ -115,6 +115,7 @@ fun GameHudOverlay(
 
     var showForceQuitConfirm by remember { mutableStateOf(false) }
 
+    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -156,27 +157,55 @@ fun GameHudOverlay(
     }
 
     if (showForceQuitConfirm) {
-        AlertDialog(
-            onDismissRequest = { showForceQuitConfirm = false },
-            title = { Text(stringResource(R.string.game_hud_force_quit)) },
-            text = { Text(stringResource(R.string.game_hud_quit_confirm)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showForceQuitConfirm = false
-                        session.forceStopProcess()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text(stringResource(R.string.game_hud_force_quit)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showForceQuitConfirm = false }) {
-                    Text(stringResource(R.string.cancel))
+        // Inline confirmation inside the same software-canvas composition tree (no Dialog window, no shadow layers)
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color(0x88000000)),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xF2181C26),
+                shadowElevation = OverlayRenderPolicy.SHADOW_ELEVATION_DP.dp,
+                tonalElevation = OverlayRenderPolicy.TONAL_ELEVATION_DP.dp,
+                border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+                modifier = Modifier.width(360.dp).padding(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(stringResource(R.string.game_hud_force_quit), color = OverlayOnDark, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(stringResource(R.string.game_hud_quit_confirm), color = OverlaySubtle, fontSize = 12.sp)
+                    Spacer(modifier = Modifier.size(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { showForceQuitConfirm = false },
+                            elevation = zeroButtonElevation(),
+                            modifier = Modifier.weight(1f).height(36.dp)
+                        ) { Text(stringResource(R.string.cancel), fontSize = 12.sp, color = OverlayOnDark) }
+                        Button(
+                            onClick = {
+                                showForceQuitConfirm = false
+                                session.forceStopProcess()
+                            },
+                            elevation = zeroButtonElevation(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                            modifier = Modifier.weight(1f).height(36.dp)
+                        ) { Text(stringResource(R.string.game_hud_force_quit), fontSize = 12.sp) }
+                    }
                 }
             }
-        )
+        }
+    }
     }
 }
+
+@Composable
+private fun zeroButtonElevation() = ButtonDefaults.buttonElevation(
+    defaultElevation = OverlayRenderPolicy.BUTTON_SHADOW_ELEVATION_DP.dp,
+    pressedElevation = OverlayRenderPolicy.BUTTON_SHADOW_ELEVATION_DP.dp,
+    focusedElevation = OverlayRenderPolicy.BUTTON_SHADOW_ELEVATION_DP.dp,
+    hoveredElevation = OverlayRenderPolicy.BUTTON_SHADOW_ELEVATION_DP.dp,
+    disabledElevation = OverlayRenderPolicy.BUTTON_SHADOW_ELEVATION_DP.dp
+)
 
 @Composable
 private fun FloatingBubble(
@@ -236,7 +265,7 @@ private fun FloatingBubble(
         color = Color(0xD6141822),
         shape = RoundedCornerShape(50),
         border = BorderStroke(1.dp, if (hasError) Color(0x88FF8A80) else Color(0x33FFFFFF)),
-        shadowElevation = 6.dp,
+        shadowElevation = OverlayRenderPolicy.SHADOW_ELEVATION_DP.dp,
         modifier = Modifier
             .onSizeChanged { bubbleSize = it }
             .offset {
@@ -281,8 +310,7 @@ private fun FloatingBubble(
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .clip(CircleShape)
-                    .background(dotColor.copy(alpha = pulseAlpha))
+                    .background(dotColor.copy(alpha = pulseAlpha), CircleShape)
             )
             Spacer(modifier = Modifier.size(7.dp))
             Text(
@@ -372,8 +400,8 @@ private fun ExpandedLogCard(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = OverlayBg,
-            tonalElevation = 6.dp,
-            shadowElevation = 12.dp,
+            tonalElevation = OverlayRenderPolicy.TONAL_ELEVATION_DP.dp,
+            shadowElevation = OverlayRenderPolicy.SHADOW_ELEVATION_DP.dp,
             border = BorderStroke(if (inDropZone && headerDragging) 2.dp else 1.dp, if (inDropZone && headerDragging) OverlayAccent else Color(0x26FFFFFF)),
             modifier = Modifier
                 .offset { IntOffset(curPos.x.roundToInt(), curPos.y.roundToInt()) }
@@ -534,22 +562,19 @@ private fun ExpandedLogCard(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(OverlayInnerBg)
+                        .background(OverlayInnerBg, RoundedCornerShape(10.dp))
                 ) {
-                    SelectionContainer {
-                        Text(
-                            text = displayLogs.ifBlank { stringResource(R.string.loading) },
-                            color = Color(0xFFD5DCE8),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            lineHeight = 13.sp,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(scrollState)
-                                .padding(8.dp)
-                        )
-                    }
+                    Text(
+                        text = displayLogs.ifBlank { stringResource(R.string.loading) },
+                        color = Color(0xFFD5DCE8),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .padding(8.dp)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(7.dp))
@@ -561,6 +586,7 @@ private fun ExpandedLogCard(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     ) {
                         Button(
+                            elevation = zeroButtonElevation(),
                             onClick = {
                                 clipboard.setText(AnnotatedString(session.buildDiagnosticReport(instanceName)))
                                 copied = true
@@ -582,6 +608,7 @@ private fun ExpandedLogCard(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     ) {
                         Button(
+                            elevation = zeroButtonElevation(),
                             onClick = onCollapse,
                             modifier = Modifier.height(32.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp)
@@ -657,8 +684,7 @@ private fun StatusTag(booting: Boolean, hasError: Boolean) {
     }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.14f))
+            .background(color.copy(alpha = 0.14f), RoundedCornerShape(50))
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         Text(text = text, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium)
