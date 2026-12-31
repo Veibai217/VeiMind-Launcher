@@ -42,7 +42,7 @@ public class SdlApplication implements Application{
 
     public SdlApplication(ApplicationListener listener, SdlConfig config){
         this.config = config;
-        this.listeners.add(listener);
+        SeqCompat.add(this.listeners, listener);
 
         mainThread = Thread.currentThread();
 
@@ -100,7 +100,14 @@ public class SdlApplication implements Application{
         // "arc", "arc-freetype" and "sdl-arc" were preloaded from Android bionic .so files
         // by GameBootstrap and registered via SharedLibraryLoader.setLoaded().
         ArcNativesLoader.load();
-        NativeUtils.forceUtf8Locale();
+        // arc.util.NativeUtils only exists in newer Arc (e.g. v160.9). Older Arc bundled in v135/v146
+        // does not ship this class; UTF-8 is already enforced via -Dfile.encoding/-Dsun.jnu.encoding.
+        try{
+            Class<?> nu = Class.forName("arc.util.NativeUtils", false, SdlApplication.class.getClassLoader());
+            nu.getMethod("forceUtf8Locale").invoke(null);
+        }catch(Throwable ignored){
+            // Intentionally ignored on older Arc versions.
+        }
 
         // Force our pure-C "vml" video driver (first in bootstrap[], explicit hint for safety).
         SDL_SetHint("SDL_VIDEODRIVER", "vml");

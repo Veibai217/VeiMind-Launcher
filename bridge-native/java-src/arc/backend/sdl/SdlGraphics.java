@@ -213,6 +213,29 @@ public class SdlGraphics extends Graphics{
         SDL_SetWindowSize(app.window, width, height);
     }
 
+    // ---- Cross-version Arc compatibility methods ----
+    // Older Arc (bundled in Mindustry v135/v146) declares these as abstract in arc.Graphics;
+    // on v160.9 they are unused extra methods (or overrides of concrete defaults). Keeping their
+    // signatures free of arc.Graphics$Monitor/$DisplayMode avoids NoClassDefFoundError on newer Arc.
+
+    public boolean setWindowedMode(int width, int height){
+        SDL_SetWindowFullscreen(app.window, 0);
+        SDL_SetWindowSize(app.window, width, height);
+        return true;
+    }
+
+    public void setBorderless(boolean borderless){
+        // Android immersive SurfaceView window is always borderless.
+    }
+
+    public void setResizable(boolean resizable){
+        // Window size on Android is governed by the host SurfaceView.
+    }
+
+    public boolean supportsDisplayModeChange(){
+        return false;
+    }
+
     @Override
     public void setVSync(boolean vsync){
         SDL_GL_SetSwapInterval(vsync ? 1 : 0);

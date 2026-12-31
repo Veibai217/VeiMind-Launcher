@@ -271,3 +271,58 @@ Java_io_github_veibai_vml_bridge_BridgeJvm_nativeSend(JNIEnv *env, jclass, jint 
         send_to_art_locked(m, nullptr, 0);
     }
 }
+
+/* ---- Cross-version Arc JNI compatibility shims (loaded from libsdl-arc.so) ----
+ * Older Arc (bundled in Mindustry v135/v146) declares:
+ *   Soloud.wavLoad(byte[], int)   -> newer libarc.so exports wavLoadBytes(byte[], int)
+ *   Soloud.streamLoad(String)     -> newer libarc.so exports streamLoadFile(String)
+ * libarc.so and libsdl-arc.so are both System.load()'d by GameBootstrap under AppClassLoader,
+ * so HotSpot resolves these JNI symbols from libsdl-arc.so for arc.audio.Soloud as well.
+ * FileDialogs desktop native dialogs are unavailable on Android; returning NULL cancels safely
+ * instead of throwing UnsatisfiedLinkError.
+ */
+#include <dlfcn.h>
+
+namespace {
+void *arcLibHandle() {
+    static void *h = []() -> void * {
+        void *p = dlopen("libarc.so", RTLD_LAZY | RTLD_NOLOAD);
+        if (!p) p = dlopen("libarc.so", RTLD_LAZY);
+        return p;
+    }();
+    return h;
+}
+} // namespace
+
+typedef jlong (JNICALL *WavLoadBytesFn)(JNIEnv *, jclass, jbyteArray, jint);
+typedef jlong (JNICALL *StreamLoadFileFn)(JNIEnv *, jclass, jstring);
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_arc_audio_Soloud_wavLoad(JNIEnv *env, jclass cls, jbyteArray data, jint len) {
+    static void *h = arcLibHandle();
+    static WavLoadBytesFn fn = h ? reinterpret_cast<WavLoadBytesFn>(
+        dlsym(h, "Java_arc_audio_Soloud_wavLoadBytes")) : nullptr;
+    if (fn && arcLibHandle()) return fn(env, cls, data, len);
+    __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "Soloud wavLoad shim: wavLoadBytes not found");
+    return 0;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_arc_audio_Soloud_streamLoad(JNIEnv *env, jclass cls, jstring path) {
+    static void *h = arcLibHandle();
+    static StreamLoadFileFn fn = h ? reinterpret_cast<StreamLoadFileFn>(
+        dlsym(h, "Java_arc_audio_Soloud_streamLoadFile")) : nullptr;
+    if (fn && arcLibHandle()) return fn(env, cls, path);
+    __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "Soloud streamLoad shim: streamLoadFile not found");
+    return 0;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_arc_filedialogs_FileDialogs_saveFileDialog(JNIEnv *, jclass, jstring, jstring, jobjectArray, jstring) {
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_arc_filedialogs_FileDialogs_openFileDialog(JNIEnv *, jclass, jstring, jstring, jobjectArray, jstring, jboolean) {
+    return nullptr;
+}

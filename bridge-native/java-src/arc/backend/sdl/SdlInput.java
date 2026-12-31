@@ -113,35 +113,40 @@ public class SdlInput extends Input{
 
             //defer string edits after string completions
             String str = new String(strcpy, 0, length, Strings.utf8);
-            stringEditEvents.add(new EditEvent(){{
-                start = input[1];
-                this.length = input[2];
-                this.text = str;
-            }});
+            EditEvent ev = new EditEvent();
+            ev.start = input[1];
+            ev.length = input[2];
+            ev.text = str;
+            SeqCompat.add(stringEditEvents, ev);
         }
+    }
+
+    // IME composition state keyed by focused TextField. Stored in SdlInput (weak keys) instead of
+    // TextField.imeData because TextField.imeData only exists in newer Arc (v135 lacks the field).
+    private final java.util.WeakHashMap<TextField, Object> fieldImeStates = new java.util.WeakHashMap<>();
+
+    private static final class ImeState{
+        String lastSetText;
+        String realText;
+        int cursor;
     }
 
     //note: start and length parameters seem useless, ignore those
     void handleFieldCandidate(EditEvent e){
-        class ImeData{
-            String lastSetText;
-            String realText;
-            int cursor;
-        }
-
         String text = e.text;
         if(Core.scene != null && Core.scene.getKeyboardFocus() instanceof TextField){
             TextField field = (TextField)Core.scene.getKeyboardFocus();
 
-            if(field.imeData instanceof ImeData){
-                ImeData data = (ImeData)field.imeData;
+            Object existing = fieldImeStates.get(field);
+            if(existing instanceof ImeState){
+                ImeState data = (ImeState)existing;
 
                 //text modified externally, which means this data is invalid, kill it
-                if(data.lastSetText != field.getText()){
-                    field.imeData = null;
+                if(!java.util.Objects.equals(data.lastSetText, field.getText())){
+                    fieldImeStates.remove(field);
                 }else if(text.length() == 0){
                     //cancel or end composition
-                    field.imeData = null;
+                    fieldImeStates.remove(field);
                     field.setText(data.realText);
                     field.clearSelection();
                     field.setCursorPosition(data.cursor);
@@ -154,22 +159,21 @@ public class SdlInput extends Input{
             }
 
             //re-initialize when invalidated or just beginning
-            if(field.imeData == null){
-                field.imeData = new ImeData(){{
-                    cursor = field.getCursorPosition();
-                    realText = field.getText();
-                }};
+            Object cur = fieldImeStates.get(field);
+            if(!(cur instanceof ImeState)){
+                ImeState fresh = new ImeState();
+                fresh.cursor = field.getCursorPosition();
+                fresh.realText = field.getText();
+                fieldImeStates.put(field, fresh);
+                cur = fresh;
             }
 
-            ImeData data = (ImeData)field.imeData;
-            String targetText = data.realText;
-            int insertPos = data.cursor;
+            ImeState data = (ImeState)cur;
+            String targetText = data.realText == null ? "" : data.realText;
+            int insertPos = Math.max(0, Math.min(data.cursor, targetText.length()));
 
-            field.setText(targetText.substring(0, Math.min(insertPos, targetText.length())) + text + targetText.substring(Math.min(insertPos, targetText.length())));
+            field.setText(targetText.substring(0, insertPos) + text + targetText.substring(insertPos));
             field.setSelection(insertPos, insertPos + text.length());
-            //fixme: setCursor will clearSelection, but IME cursor can inside selection.
-            //  And TextField seems not support that.
-//            field.setCursorPosition(insertPos+e.start);
 
             data.lastSetText = field.getText();
         }
