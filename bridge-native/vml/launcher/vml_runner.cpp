@@ -537,15 +537,18 @@ void *jvm_main_thread(void *raw) {
 
     // Clear ART signal handlers (sigchain / FaultManager) before HotSpot installs its own handlers,
     // preventing HotSpot from chaining SIGSEGV into ART's runtime (which aborts on non-ART threads).
+    // Android libsigchain natively chains ART and HotSpot SIGSEGV handlers when HotSpot calls sigaction:
+    // HotSpot's handler is prepended and delegates unknown non-Java faults to ART's handler.
+    // Wiping ART's handlers for all signals breaks ART threads; instead only isolate SIGQUIT
+    // (avoid ART Signal Catcher stealing JVM thread dumps) and ignore SIGPIPE.
     struct sigaction clean_sa;
     memset(&clean_sa, 0, sizeof(clean_sa));
     clean_sa.sa_flags = 0;
     sigemptyset(&clean_sa.sa_mask);
-    for (int sigid = SIGHUP; sigid < NSIG; ++sigid) {
-        if (sigid == SIGKILL || sigid == SIGSTOP) continue;
-        clean_sa.sa_handler = (sigid == SIGSEGV) ? SIG_IGN : SIG_DFL;
-        sigaction(sigid, &clean_sa, nullptr);
-    }
+    clean_sa.sa_handler = SIG_DFL;
+    sigaction(SIGQUIT, &clean_sa, nullptr);
+    clean_sa.sa_handler = SIG_IGN;
+    sigaction(SIGPIPE, &clean_sa, nullptr);
 
     std::vector<std::string> argsStorage;
     argsStorage.reserve(128);
@@ -788,11 +791,11 @@ Java_io_github_veibai_vml_runtime_NativeVmBridge_nativeStartJvm(
     args->maxHeapMb = atoi(getStringArrayElement(env, config, 7).c_str());
 
     // Optional config slots 7 = locale language, 8 = locale country
-    if (config && env->GetArrayLength(config) > 7) {
-        args->localeLang = getStringArrayElement(env, config, 7);
-    }
     if (config && env->GetArrayLength(config) > 8) {
-        args->localeCountry = getStringArrayElement(env, config, 8);
+        args->localeLang = getStringArrayElement(env, config, 8);
+    }
+    if (config && env->GetArrayLength(config) > 9) {
+        args->localeCountry = getStringArrayElement(env, config, 9);
     }
 
     if (extraJvmArgs) {

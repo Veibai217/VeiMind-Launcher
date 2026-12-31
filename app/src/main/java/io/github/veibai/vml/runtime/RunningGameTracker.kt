@@ -118,7 +118,8 @@ object RunningGameTracker {
             sb.appendLine(lines.takeLast(120).joinToString("\n").takeLast(18_000))
         }
 
-        val lastLog = File(dataDir, "last_log.txt")
+        val lastLogCandidates = listOf(File(dataDir, "last_log.txt"), File(dataDir, ".local/share/Mindustry/last_log.txt")).filter { it.isFile }
+        val lastLog = lastLogCandidates.maxByOrNull { it.lastModified() } ?: File(dataDir, "last_log.txt")
         if (lastLog.isFile && lastLog.lastModified() > System.currentTimeMillis() - 3600_000L) {
             sb.appendLine("\n=== Mindustry last_log.txt (last lines) ===")
             val lines = runCatching { lastLog.readLines() }.getOrDefault(emptyList())

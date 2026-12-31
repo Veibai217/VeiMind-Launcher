@@ -87,6 +87,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         applyImmersiveMode()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -245,6 +246,7 @@ class GameActivity : ComponentActivity() {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(
+                                        progress = { 0.45f },
                                         color = Color(0xFF82B1FF),
                                         modifier = Modifier.size(20.dp),
                                         strokeWidth = 2.5.dp
@@ -253,7 +255,11 @@ class GameActivity : ComponentActivity() {
                                     Text(status, color = onDark, style = MaterialTheme.typography.bodyMedium)
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Color(0xFF82B1FF))
+                                LinearProgressIndicator(
+                                    progress = { 0.45f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Color(0xFF82B1FF)
+                                )
                             }
 
                             if (lastError != null) {

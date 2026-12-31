@@ -125,7 +125,7 @@
             android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|screenLayout|smallestScreenSize|uiMode|density"
-            android:hardwareAccelerated="true"
+            android:hardwareAccelerated="false"
             android:theme="@style/Theme.VeiMindGame" />
 
         <service

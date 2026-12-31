@@ -43,6 +43,7 @@ public final class GameBootstrap {
 
         // 1. Load SDL + custom "vml" video driver + JNI bridge first.
         loadSo(new File(nativeLibDir, "libsdl-arc.so"));
+        BridgeJvm.nativePrepareSdl();
         int attached = BridgeJvm.nativeAttach(shmAddr, sockFd);
         System.out.println("[VeiMind] Bridge JNI attached: " + (attached == 1));
 

@@ -17,6 +17,9 @@
 
 #include <SDL.h>
 #include "vml_shared.h"
+#include <SDL.h>
+
+extern "C" void SDL_InitMainThread(void);
 #include "jni_utf8.h"
 
 #define LOG_TAG "VML-BridgeJvm"
@@ -220,9 +223,28 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
 }
 
 /* ---- JNI methods for io.github.veibai.vml.bridge.BridgeJvm (called inside HotSpot) ---- */
+void vml_prepare_sdl_runtime() {
+    // SDL on Android defaults SDL_MainIsReady to SDL_FALSE (expects SDLActivity nativeInit).
+    // Since we bootstrap SDL inside embedded HotSpot without SDLActivity, mark main ready.
+    SDL_SetMainReady();
+    SDL_InitMainThread();
+    SDL_SetHint("SDL_VIDEODRIVER", "vml");
+    SDL_SetHint("SDL_VIDEO_DRIVER", "vml");
+    SDL_SetHint("SDL_TOUCH_MOUSE_EVENTS", "0");
+    SDL_SetHint("SDL_ANDROID_BLOCK_ON_PAUSE", "0");
+}
+
+
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_veibai_vml_bridge_BridgeJvm_nativePrepareSdl(JNIEnv *, jclass) {
+    vml_prepare_sdl_runtime();
+    __android_log_print(ANDROID_LOG_WARN, "VML-BridgeJvm", "nativePrepareSdl: SDL_SetMainReady() called");
+    return 1;
+}
 
 extern "C" JNIEXPORT jint JNICALL
 Java_io_github_veibai_vml_bridge_BridgeJvm_nativeAttach(JNIEnv *, jclass, jlong shmAddr, jint sockFd) {
+    vml_prepare_sdl_runtime();
     g_shm = (VmlSharedState *)(uintptr_t)shmAddr;
     __atomic_store_n(&g_hotspotFd, (int)sockFd, __ATOMIC_RELEASE);
     if (g_shm && g_shm->magic != VML_MAGIC) {

@@ -100,7 +100,8 @@ fun LogsScreen(vm: LauncherViewModel) {
             val dataDir = inst.resolveDataDir(context)
             val candidates = mutableListOf(
                 File(dataDir, "vm_stdout.log"),
-                File(dataDir, "last_log.txt")
+                File(dataDir, "last_log.txt"),
+                File(dataDir, ".local/share/Mindustry/last_log.txt")
             )
             dataDir.listFiles { f -> f.isFile && f.name.startsWith("hs_err_pid") && f.name.endsWith(".log") }
                 ?.sortedByDescending { it.lastModified() }?.take(3)?.let { candidates.addAll(it) }
@@ -113,7 +114,11 @@ fun LogsScreen(vm: LauncherViewModel) {
                     result.add(
                         LogFileEntry(
                             id = f.absolutePath,
-                            label = "${inst.displayName} • ${f.parentFile?.name?.takeIf { it == "crashes" }?.let { "crashes/" }.orEmpty()}${f.name}",
+                            label = "${inst.displayName} • " + when (f.parentFile?.name) {
+                            "crashes" -> "crashes/${f.name}"
+                            "Mindustry" -> ".local/share/Mindustry/${f.name}"
+                            else -> f.name
+                        },
                             file = f,
                             size = f.length()
                         )

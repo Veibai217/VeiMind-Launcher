@@ -15,6 +15,7 @@ public final class BridgeJvm {
     public static final int MSG_STATUS_TEXT = 105;
 
     public static native int nativeAttach(long shmAddr, int sockFd);
+    public static native int nativePrepareSdl();
 
     public static native void nativeSend(int type, String text);
 

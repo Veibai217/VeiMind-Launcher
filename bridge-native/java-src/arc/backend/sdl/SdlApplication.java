@@ -109,6 +109,7 @@ public class SdlApplication implements Application{
         SDL_SetHint("SDL_TOUCH_MOUSE_EVENTS", "0");
         SDL_SetHint("SDL_IME_SHOW_UI", "0");
 
+        io.github.veibai.vml.bridge.BridgeJvm.nativePrepareSdl();
         check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS));
 
         SDL_SetHint("SDL_IME_SHOW_UI", "0");

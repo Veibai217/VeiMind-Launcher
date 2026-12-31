@@ -61,6 +61,33 @@ static SDL_bool VML_IsScreenKeyboardShown(_THIS, SDL_Window *window);
 static void VML_StartTextInput(_THIS);
 static void VML_StopTextInput(_THIS);
 
+
+static void VML_NoopWindowCallback(_THIS, SDL_Window *window) { (void)_this; (void)window; }
+static void VML_SetWindowSizeNoop(_THIS, SDL_Window *window) {
+    (void)_this; (void)window;
+    /* Android surface size is controlled by the system; keep logical size in sync on next pump. */
+}
+static void VML_SetWindowFullscreenNoop(_THIS, SDL_Window *window, SDL_VideoDisplay *display, SDL_bool fullscreen) {
+    (void)_this; (void)window; (void)display; (void)fullscreen;
+    /* Android activity is already fullscreen landscape; nothing to change. */
+}
+static int VML_SetDisplayModeNoop(_THIS, SDL_VideoDisplay *display, SDL_DisplayMode *mode) {
+    (void)_this; (void)display; (void)mode;
+    return 0;
+}
+static void VML_SetIconNoop(_THIS, SDL_Window *window, SDL_Surface *icon) {
+    (void)_this; (void)window; (void)icon;
+}
+static void VML_SendWakeupNoop(_THIS, SDL_Window *window) {
+    (void)_this; (void)window;
+}
+static void VML_GL_DefaultProfileES(_THIS, int *profile_mask, int *major, int *minor) {
+    (void)_this;
+    if (profile_mask) *profile_mask = SDL_GL_CONTEXT_PROFILE_ES;
+    if (major) *major = 3;
+    if (minor) *minor = 0;
+}
+
 static void VML_DeleteDevice(SDL_VideoDevice *device)
 {
     SDL_free(device);
@@ -80,6 +107,15 @@ static SDL_VideoDevice *VML_CreateDevice(void)
     device->CreateSDLWindow = VML_CreateWindow;
     device->DestroyWindow = VML_DestroyWindow;
     device->SetWindowTitle = VML_SetWindowTitle;
+    device->SetWindowSize = VML_SetWindowSizeNoop;
+    device->SetWindowFullscreen = VML_SetWindowFullscreenNoop;
+    device->SetDisplayMode = VML_SetDisplayModeNoop;
+    device->SetWindowIcon = VML_SetIconNoop;
+    device->SendWakeupEvent = VML_SendWakeupNoop;
+    device->ShowWindow = VML_NoopWindowCallback;
+    device->HideWindow = VML_NoopWindowCallback;
+    device->RaiseWindow = VML_NoopWindowCallback;
+    device->MaximizeWindow = VML_NoopWindowCallback;
     device->free = VML_DeleteDevice;
 
     device->SetClipboardText = VML_SetClipboardText;
@@ -94,6 +130,7 @@ static SDL_VideoDevice *VML_CreateDevice(void)
     device->StopTextInput = VML_StopTextInput;
 
 #ifdef SDL_VIDEO_OPENGL_EGL
+    device->GL_DefaultProfileConfig = VML_GL_DefaultProfileES;
     device->GL_LoadLibrary = VML_GL_LoadLibrary;
     device->GL_UnloadLibrary = VML_GL_UnloadLibrary;
     device->GL_GetProcAddress = VML_GL_GetProcAddress;
@@ -266,7 +303,12 @@ static int VML_CreateWindow(_THIS, SDL_Window *window)
 
 #ifdef SDL_VIDEO_OPENGL_EGL
     if ((window->flags & SDL_WINDOW_OPENGL) && nw != NULL) {
-        ANativeWindow_setBuffersGeometry(nw, 0, 0, 1 /* AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM */);
+        /* Match ANativeWindow buffer format to chosen EGLConfig visual id (prevents EGL_BAD_MATCH). */
+        if (SDL_EGL_ChooseConfig(_this) == 0 && _this->egl_data != NULL) {
+            EGLint visualId = 1;
+            _this->egl_data->eglGetConfigAttrib(_this->egl_data->egl_display, _this->egl_data->egl_config, EGL_NATIVE_VISUAL_ID, &visualId);
+            ANativeWindow_setBuffersGeometry(nw, 0, 0, visualId);
+        }
         data->egl_surface = SDL_EGL_CreateSurface(_this, (NativeWindowType)nw);
         if (data->egl_surface == EGL_NO_SURFACE) {
             __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "SDL_EGL_CreateSurface failed: %s", SDL_GetError());
@@ -276,7 +318,7 @@ static int VML_CreateWindow(_THIS, SDL_Window *window)
 
     window->driverdata = data;
     g_vml_window = window;
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "Created vml window %dx%d (nw=%p)", w, h, (void *)nw);
+    __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "Created vml window %dx%d (nw=%p)", w, h, (void *)nw);
     return 0;
 }
 

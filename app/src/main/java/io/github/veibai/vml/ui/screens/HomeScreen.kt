@@ -8,7 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,20 +25,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,24 +50,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.veibai.vml.BuildConfig
 import io.github.veibai.vml.R
-import io.github.veibai.vml.core.util.VersionUtil
 import io.github.veibai.vml.download.DownloadKind
 import io.github.veibai.vml.ui.LauncherPage
 import io.github.veibai.vml.ui.common.BrandLogo
-import io.github.veibai.vml.ui.common.SectionCard
+import io.github.veibai.vml.ui.common.CompactActionButton
 import io.github.veibai.vml.ui.vm.LauncherViewModel
 
+/**
+ * Redesigned Home: clean left "command deck" + right "readiness checklist" layout.
+ * Two independent columns (no nested scroll mismatch), unified spacing, clear visual hierarchy.
+ */
 @Composable
 fun HomeScreen(
     vm: LauncherViewModel,
@@ -78,9 +84,8 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val instances by vm.instances.collectAsState()
-    val selectedId by vm.settingsStore.state.collectAsState()
-    val selectedInst = instances.firstOrNull { it.id == selectedId.selectedInstanceId }
-        ?: instances.firstOrNull()
+    val settings by vm.settings.collectAsState()
+    val selectedInst = instances.firstOrNull { it.id == settings.selectedInstanceId } ?: instances.firstOrNull()
     val env by vm.runtimeEnv.collectAsState()
     val tasks by vm.downloadTasks.collectAsState()
     val runtimeTask = tasks.firstOrNull { it.kind == DownloadKind.RUNTIME && it.isActive }
@@ -94,277 +99,443 @@ fun HomeScreen(
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
-    permTick.let { }
+    val permTickVal = permTick
 
-    val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    } else true
-    val installGranted = context.packageManager.canRequestPackageInstalls()
-    val allFilesGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        Environment.isExternalStorageManager()
-    } else true
-    val batteryGranted = runCatching {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        pm.isIgnoringBatteryOptimizations(context.packageName)
-    }.getOrDefault(true)
+    val notifGranted = permTickVal.let {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
+    }
+    val installGranted = permTickVal.let { context.packageManager.canRequestPackageInstalls() }
+    val allFilesGranted = permTickVal.let {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
+    }
+    val batteryGranted = permTickVal.let {
+        runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        }.getOrDefault(true)
+    }
 
-    val ready = env.defaultJavaVersionInstalled
+    val envReady = env.defaultJavaVersionInstalled
+    val coreReady = envReady && notifGranted
 
     Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Left main column
+        // ================= LEFT: Brand bar + Hero launch card + Quick actions =================
         Column(
-            modifier = Modifier.weight(1.18f),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.weight(1.25f).fillMaxHeight().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Hero welcome card
-            Card(
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        BrandLogo(size = 54.dp, settingsStore = vm.settingsStore)
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.home_welcome),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = BuildConfig.VERSION_NAME,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
+            // 1. Compact brand row (not a bulky card)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                BrandLogo(size = 38.dp, settingsStore = vm.settingsStore)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.home_tagline),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { onOpenUrl("https://github.com/Veibai217/") }) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.home_github))
-                        }
-                        if (selectedInst != null) {
-                            FilledTonalButton(onClick = {
-                                vm.launchInstance(selectedInst, onNeedEnv = { onNavigate(LauncherPage.ENV) })
-                            }) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.home_quick_launch))
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    TextButtonClean(url = "https://github.com/Veibai217/", onOpenUrl = onOpenUrl)
-                }
-            }
-
-            // Environment status + one-tap install guide
-            SectionCard(
-                title = stringResource(R.string.home_env_card_title)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (ready) Icons.Default.CheckCircle else Icons.Default.Warning,
-                        contentDescription = null,
-                        tint = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(if (ready) R.string.home_env_ready else R.string.home_env_missing),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (jv in listOf(17, 21, 25)) {
-                        val info = env.runtimes[jv]
-                        AssistChip(
-                            onClick = { onNavigate(LauncherPage.ENV) },
-                            label = { Text("JRE $jv: " + if (info?.installed == true) "✓" else "—") }
-                        )
-                    }
-                }
-
-                if (runtimeTask != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "${runtimeTask.title} • ${if (runtimeTask.totalBytes > 0) "${(runtimeTask.fraction * 100).toInt()}%" else stringResource(R.string.loading)}",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    if (runtimeTask.totalBytes > 0) {
-                        LinearProgressIndicator(
-                            progress = { runtimeTask.fraction },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!ready) {
-                        Button(onClick = { vm.installDefaultRuntime() }, enabled = runtimeTask == null) {
-                            Text(stringResource(R.string.home_env_install))
-                        }
-                    }
-                    OutlinedButton(onClick = { onNavigate(LauncherPage.ENV) }) {
-                        Text(stringResource(R.string.home_env_manage))
-                    }
-                }
-            }
-
-            // Permission status & guide card
-            SectionCard(
-                title = stringResource(R.string.home_perm_card_title)
-            ) {
-                PermissionRow(
-                    label = stringResource(R.string.home_perm_notifications),
-                    granted = notifGranted,
-                    onGrant = onRequestNotificationPermission
-                )
-                PermissionRow(
-                    label = stringResource(R.string.home_perm_install_apk),
-                    granted = installGranted,
-                    onGrant = { onOpenPermissionSettings("install_apk") }
-                )
-                PermissionRow(
-                    label = stringResource(R.string.home_perm_storage_all),
-                    granted = allFilesGranted,
-                    onGrant = { onOpenPermissionSettings("all_files") }
-                )
-                PermissionRow(
-                    label = stringResource(R.string.home_perm_battery),
-                    granted = batteryGranted,
-                    onGrant = { onOpenPermissionSettings("battery") }
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.home_perm_tip),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // Right secondary column: selected instance + feature intro
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SectionCard(title = stringResource(R.string.home_selected_instance)) {
-                if (selectedInst == null) {
-                    Text(stringResource(R.string.home_no_instance_hint), style = MaterialTheme.typography.bodyMedium)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(onClick = { onNavigate(LauncherPage.VERSIONS) }) {
-                        Text(stringResource(R.string.home_go_download))
-                    }
-                } else {
-                    Text(selectedInst.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${stringResource(R.string.versions_name_label)}: ${selectedInst.tagName}  •  JRE ${selectedInst.javaVersion}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val dataDir = selectedInst.resolveDataDir(context)
-                    Text(
-                        text = dataDir.absolutePath,
+                        text = BuildConfig.VERSION_NAME,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                CompactActionButton(
+                    text = stringResource(R.string.home_github),
+                    onClick = { onOpenUrl("https://github.com/Veibai217/") },
+                    primary = false,
+                    height = 32.dp
+                )
+            }
+
+            // 2. Hero launch card (primary visual focus)
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.home_selected_instance),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        // Status badge (env)
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (envReady) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f)
+                        ) {
+                            Text(
+                                text = stringResource(if (envReady) R.string.home_status_ready else R.string.home_status_needs_setup),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = selectedInst?.displayName ?: stringResource(R.string.home_no_instance_hint),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = if (selectedInst != null) {
+                            "${stringResource(R.string.versions_name_label)}: ${selectedInst.tagName}  •  JRE ${selectedInst.javaVersion}"
+                        } else {
+                            stringResource(R.string.home_pick_or_download)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = {
-                            vm.launchInstance(selectedInst, onNeedEnv = { onNavigate(LauncherPage.ENV) })
-                        }) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.launch_start))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        when {
+                            selectedInst != null && envReady -> {
+                                CompactActionButton(
+                                    text = stringResource(R.string.launch_start),
+                                    onClick = { vm.launchInstance(selectedInst, onNeedEnv = { onNavigate(LauncherPage.ENV) }) },
+                                    height = 38.dp,
+                                    leadingIcon = Icons.Default.PlayArrow
+                                )
+                                CompactActionButton(
+                                    text = stringResource(R.string.home_switch_short),
+                                    onClick = { onNavigate(LauncherPage.LAUNCH) },
+                                    primary = false,
+                                    height = 38.dp
+                                )
+                            }
+                            selectedInst == null -> {
+                                CompactActionButton(
+                                    text = stringResource(R.string.home_go_download),
+                                    onClick = { onNavigate(LauncherPage.VERSIONS) },
+                                    height = 38.dp
+                                )
+                                CompactActionButton(
+                                    text = stringResource(R.string.launch_pick_version),
+                                    onClick = { onNavigate(LauncherPage.LAUNCH) },
+                                    primary = false,
+                                    height = 38.dp
+                                )
+                            }
+                            else -> {
+                                CompactActionButton(
+                                    text = stringResource(R.string.home_env_install),
+                                    onClick = { vm.installDefaultRuntime() },
+                                    enabled = runtimeTask == null,
+                                    height = 38.dp
+                                )
+                                CompactActionButton(
+                                    text = stringResource(R.string.home_open_launch),
+                                    onClick = { onNavigate(LauncherPage.LAUNCH) },
+                                    primary = false,
+                                    height = 38.dp
+                                )
+                            }
                         }
-                        OutlinedButton(onClick = { onNavigate(LauncherPage.LAUNCH) }) {
-                            Text(stringResource(R.string.home_open_launch))
+                    }
+
+                    if (!envReady) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (runtimeTask != null) "${runtimeTask.title} · ${(runtimeTask.fraction * 100).toInt()}%"
+                            else stringResource(R.string.home_env_need_first),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        if (runtimeTask != null && runtimeTask.totalBytes > 0) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                progress = { runtimeTask.fraction },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }
             }
 
-            SectionCard(title = stringResource(R.string.home_features_title)) {
-                FeatureBlock(stringResource(R.string.feat_runtime_title), stringResource(R.string.feat_runtime_desc))
-                FeatureBlock(stringResource(R.string.feat_isolation_title), stringResource(R.string.feat_isolation_desc))
-                FeatureBlock(stringResource(R.string.feat_mods_title), stringResource(R.string.feat_mods_desc))
-                FeatureBlock(stringResource(R.string.feat_bridge_title), stringResource(R.string.feat_bridge_desc), last = true)
+            // 3. Quick actions 4-grid (equal size, aligned)
+            Text(
+                text = stringResource(R.string.home_quick_actions_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 2.dp)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                QuickTile(
+                    icon = Icons.Default.Add,
+                    title = stringResource(R.string.nav_versions),
+                    onClick = { onNavigate(LauncherPage.VERSIONS) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    icon = Icons.Default.Star,
+                    title = stringResource(R.string.nav_mods),
+                    onClick = { onNavigate(LauncherPage.MODS) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    icon = Icons.Default.List,
+                    title = stringResource(R.string.nav_instances),
+                    onClick = { onNavigate(LauncherPage.INSTANCES) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    icon = Icons.Default.Build,
+                    title = stringResource(R.string.nav_env),
+                    onClick = { onNavigate(LauncherPage.ENV) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // 4. Feature highlights as compact single-line pills (no wall of text)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val feats = listOf(
+                    stringResource(R.string.home_feature_pill_runtime),
+                    stringResource(R.string.home_feature_pill_isolation),
+                    stringResource(R.string.home_feature_pill_mods),
+                    stringResource(R.string.home_feature_pill_mirror)
+                )
+                for (f in feats) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = f,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(vertical = 5.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // ================= RIGHT: Unified readiness checklist + Help card =================
+        Column(
+            modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.home_ready_check_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (coreReady) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer
+                        ) {
+                            Text(
+                                text = stringResource(if (coreReady) R.string.home_status_ready else R.string.home_status_needs_setup),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (coreReady) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Java runtime row (shows all installed JRE versions inline)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        StatusDot(ok = envReady)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Java Runtime", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            val installedList = listOf(17, 21, 25).filter { env.isVersionInstalled(it) }.joinToString(", ")
+                            Text(
+                                text = if (installedList.isNotEmpty()) "OpenJDK $installedList" else stringResource(R.string.env_jre_not_installed),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        CompactActionButton(
+                            text = if (envReady) stringResource(R.string.home_env_manage) else stringResource(R.string.home_env_install),
+                            onClick = {
+                                if (envReady) onNavigate(LauncherPage.ENV)
+                                else vm.installDefaultRuntime()
+                            },
+                            primary = !envReady,
+                            height = 30.dp,
+                            enabled = !(!envReady && runtimeTask != null)
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    PermissionCompactRow(
+                        label = stringResource(R.string.home_perm_notifications),
+                        granted = notifGranted,
+                        optional = false,
+                        onGrant = onRequestNotificationPermission
+                    )
+                    PermissionCompactRow(
+                        label = stringResource(R.string.home_perm_install_short),
+                        granted = installGranted,
+                        optional = false,
+                        onGrant = { onOpenPermissionSettings("install_apk") }
+                    )
+                    PermissionCompactRow(
+                        label = stringResource(R.string.home_perm_battery_short),
+                        granted = batteryGranted,
+                        optional = false,
+                        onGrant = { onOpenPermissionSettings("battery") }
+                    )
+                    PermissionCompactRow(
+                        label = stringResource(R.string.home_perm_storage_all),
+                        granted = allFilesGranted,
+                        optional = true,
+                        onGrant = { onOpenPermissionSettings("all_files") }
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.home_perm_tip),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Community & support card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(
+                        text = stringResource(R.string.home_tagline),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CompactActionButton(
+                            text = stringResource(R.string.home_github),
+                            onClick = { onOpenUrl("https://github.com/Veibai217/") },
+                            primary = false,
+                            height = 32.dp
+                        )
+                        CompactActionButton(
+                            text = stringResource(R.string.home_about_feedback_logs),
+                            onClick = { onNavigate(LauncherPage.LOGS) },
+                            primary = false,
+                            height = 32.dp
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TextButtonClean(url: String, onOpenUrl: (String) -> Unit) {
-    Text(
-        text = url,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .padding(top = 4.dp)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.0f), RoundedCornerShape(4.dp))
+private fun QuickTile(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(5.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusDot(ok: Boolean) {
+    Icon(
+        imageVector = if (ok) Icons.Default.CheckCircle else Icons.Default.Warning,
+        contentDescription = null,
+        tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+        modifier = Modifier.size(18.dp)
     )
 }
 
 @Composable
-private fun PermissionRow(label: String, granted: Boolean, onGrant: () -> Unit) {
+private fun PermissionCompactRow(
+    label: String,
+    granted: Boolean,
+    optional: Boolean,
+    onGrant: () -> Unit
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).height(30.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = if (granted) Icons.Default.CheckCircle else Icons.Default.Info,
-            contentDescription = null,
-            tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
-        )
+        StatusDot(ok = granted)
         Spacer(modifier = Modifier.width(8.dp))
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(
+            text = label + if (optional) "（" + stringResource(R.string.home_not_required) + "）" else "",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
         if (granted) {
             Text(
                 text = stringResource(R.string.home_perm_granted),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )
         } else {
-            OutlinedButton(onClick = onGrant) {
-                Text(stringResource(R.string.home_perm_grant), style = MaterialTheme.typography.labelMedium)
-            }
+            CompactActionButton(
+                text = stringResource(R.string.home_perm_grant),
+                onClick = onGrant,
+                primary = !optional,
+                height = 26.dp
+            )
         }
-    }
-}
-
-@Composable
-private fun FeatureBlock(title: String, desc: String, last: Boolean = false) {
-    Column {
-        Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(text = desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!last) Spacer(modifier = Modifier.height(10.dp))
     }
 }
