@@ -371,7 +371,7 @@
     <string name="mod_save_to_other">保存到手机其他位置…</string>
     <string name="install_to_instance_prefix">安装到：</string>
     <string name="unclean_exit_title">检测到上次游戏异常退出</string>
-    <string name="unclean_exit_hint">游戏独立进程因原生崩溃或被系统终止而退出，下方已自动收集崩溃报告，可复制后发给开发者排查。</string>
+    <string name="unclean_exit_hint">上方为系统退出记录与 JVM/游戏崩溃文件联合分析出的根因摘要。打开「日志诊断」页可查看完整调用栈并复制发送。</string>
     <string name="mod_details">模组详情</string>
     <string name="open_repo">打开仓库</string>
     <string name="home_ready_check_title">启动准备检查</string>
@@ -417,4 +417,5 @@
     <string name="game_overlay_quit_short">优雅退出</string>
     <string name="game_overlay_force_short">强制结束</string>
     <string name="game_overlay_minimize">最小化</string>
+    <string name="launch_ram_high_warning">内存偏高提醒：2G 及以上的 JVM 堆叠加原生纹理显存极易触发系统低内存回收（LMK 强杀）。建议选 1G~1.5G；启动时会自动把超出设备安全上限的内存压回安全值。</string>
 </resources>

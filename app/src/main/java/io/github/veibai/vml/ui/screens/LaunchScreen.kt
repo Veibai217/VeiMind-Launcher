@@ -282,8 +282,18 @@ fun LaunchScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     val effectiveRam = if (current.ramMb in 256..8192) current.ramMb else settings.defaultRamMb
+                    if (effectiveRam >= 2048) {
+                        Text(
+                            text = stringResource(R.string.launch_ram_high_warning),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    } else {
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                     Button(
                         onClick = { vm.launchInstance(current, onNeedEnv = { onNavigate(LauncherPage.ENV) }) },
                         modifier = Modifier.fillMaxWidth().height(58.dp),

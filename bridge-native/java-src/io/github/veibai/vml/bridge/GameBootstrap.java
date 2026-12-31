@@ -61,6 +61,9 @@ public final class GameBootstrap {
         // 5. Ensure per-instance writable directory layout exists.
         String dataDir = System.getProperty("mindustry.data.dir");
         if(dataDir != null && !dataDir.isEmpty()){
+            VmlExitDiagnostics.install(new File(dataDir));
+            System.out.println("[VeiMind] JVM exit & uncaught-exception black-box recorder installed.");
+
             System.setProperty("user.home", dataDir);
             File root = new File(dataDir);
             String[] subdirs = {"", "tmp", "mods", "saves", "maps", "schematics", "screenshots", "crashes", ".local/share"};
@@ -95,6 +98,18 @@ public final class GameBootstrap {
             Throwable cause = (t instanceof InvocationTargetException && t.getCause() != null) ? t.getCause() : t;
             System.err.println("[VeiMind] Fatal error in DesktopLauncher:");
             cause.printStackTrace(System.err);
+            try{
+                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.OutputStreamWriter(baos, java.nio.charset.StandardCharsets.UTF_8), true);
+                cause.printStackTrace(pw);
+                pw.flush();
+                String trace = new String(baos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+                File outDir = dataDir != null ? new File(new File(dataDir, "crashes"), "") : null;
+                if(outDir != null){
+                    VmlExitDiagnostics.writeFileSync(new File(outDir, "vml-bootstrap-crash.txt"), trace);
+                }
+                BridgeJvm.sendStatus("[VML-JVM-CRASH] " + trace.substring(0, Math.min(trace.length(), 7000)));
+            }catch(Throwable ignored){}
             BridgeJvm.sendStatus("Mindustry 异常退出: " + cause.getClass().getSimpleName());
             throw new RuntimeException(cause);
         }

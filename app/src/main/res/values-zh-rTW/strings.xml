@@ -371,7 +371,7 @@
     <string name="mod_save_to_other">儲存到手機其他位置…</string>
     <string name="install_to_instance_prefix">安裝到：</string>
     <string name="unclean_exit_title">檢測到上次遊戲異常退出</string>
-    <string name="unclean_exit_hint">遊戲獨立處理程序因原生崩潰或被系統終止而退出，下方已自動收集崩潰報告，可複製後發給開發者排查。</string>
+    <string name="unclean_exit_hint">上方為系統退出記錄與 JVM/遊戲崩潰檔案聯合分析的根因摘要。開啟「日誌診斷」頁可查看完整呼叫堆疊並複製傳送。</string>
     <string name="mod_details">模組詳情</string>
     <string name="open_repo">開啟倉庫</string>
     <string name="home_ready_check_title">啟動準備檢查</string>
@@ -417,4 +417,5 @@
     <string name="game_overlay_quit_short">優雅退出</string>
     <string name="game_overlay_force_short">強制結束</string>
     <string name="game_overlay_minimize">最小化</string>
+    <string name="launch_ram_high_warning">記憶體偏高提醒：2G 及以上的 JVM 堆疊加原生紋理記憶體極易觸發系統低記憶體回收（LMK 強殺）。建議選 1G~1.5G；啟動時會自動把超出裝置安全上限的記憶體壓回安全值。</string>
 </resources>

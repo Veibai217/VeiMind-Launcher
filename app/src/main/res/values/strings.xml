@@ -372,7 +372,7 @@
     <string name="mod_save_to_other">Save to phone location...</string>
     <string name="install_to_instance_prefix">Into: </string>
     <string name="unclean_exit_title">Last game session ended abnormally</string>
-    <string name="unclean_exit_hint">The game process was terminated by a native crash or by the system. Latest crash report is shown below - copy and send it to the developer.</string>
+    <string name="unclean_exit_hint">Above is the root-cause summary from Android exit records and JVM/Mindustry crash files. Open the Logs page for the full stack trace and copy it to report.</string>
     <string name="mod_details">Mod details</string>
     <string name="open_repo">Open repository</string>
     <string name="home_ready_check_title">Readiness checklist</string>
@@ -418,4 +418,5 @@
     <string name="game_overlay_quit_short">Quit game</string>
     <string name="game_overlay_force_short">Force stop</string>
     <string name="game_overlay_minimize">Minimize</string>
+    <string name="launch_ram_high_warning">High RAM warning: 2G+ JVM heap combined with native texture memory easily triggers Android low-memory kill (LMK). 1G–1.5G is recommended; excess above safe device limits is capped automatically at launch.</string>
 </resources>

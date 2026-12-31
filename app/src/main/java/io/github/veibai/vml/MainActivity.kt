@@ -65,11 +65,11 @@ class MainActivity : ComponentActivity() {
             if (now - lastUncleanAlertMs < 60_000L) return
             lastUncleanAlertMs = now
             val summary = io.github.veibai.vml.runtime.RunningGameTracker.buildCrashReportFromDisk(ev.dataDir)
-            val brief = summary.lineSequence().filter { it.isNotBlank() }.take(10).joinToString("\n").take(700)
+            val brief = summary.lineSequence().filter { it.isNotBlank() }.take(12).joinToString("\n").take(950)
             io.github.veibai.vml.ui.notify.UiNotifier.error(
                 title = getString(R.string.unclean_exit_title),
-                message = getString(R.string.unclean_exit_hint) + "\n\n" + brief,
-                durationMs = 8000L
+                message = brief + "\n\n" + getString(R.string.unclean_exit_hint),
+                durationMs = 12_000L
             )
         } catch (_: Throwable) {}
     }

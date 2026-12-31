@@ -1,5 +1,6 @@
 package io.github.veibai.vml.runtime
 
+import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -78,6 +79,8 @@ class GameSession(private val activity: GameActivity) {
 
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    @Volatile private var lastJvmExitCode: Int? = null
 
     private val _crashReport = MutableStateFlow<String?>(null)
     val crashReport: StateFlow<String?> = _crashReport.asStateFlow()
@@ -184,6 +187,11 @@ class GameSession(private val activity: GameActivity) {
 
         val dataDir = activity.intent.getStringExtra(EXTRA_DATA_DIR).orEmpty()
         File(dataDir).mkdirs()
+        // Remove stale per-session exit diagnostics from previous runs so analysis never reads old files
+        listOf(
+            "crashes/vml-jvm-exit.txt", "crashes/vml-shutdown-hook.txt", "crashes/vml-exit-analysis.txt",
+            "crashes/vml-uncaught-latest.txt", "crashes/vml-bootstrap-crash.txt", "crashes/vml-mindustry-crash-latest.txt"
+        ).forEach { runCatching { File(dataDir, it).delete() } }
         RunningGameTracker.clearLastReport()
         RunningGameTracker.markRunning(appContext, activity.intent.getStringExtra(EXTRA_INSTANCE_ID).orEmpty(), Process.myPid(), dataDir)
         appendLogLocal("[VeiMind] Launch session created at ${clockFormat.format(Date())}, dataDir=$dataDir")
@@ -256,14 +264,31 @@ class GameSession(private val activity: GameActivity) {
             return
         }
 
+        val memInfo = ActivityManager.MemoryInfo()
+        runCatching { appContext.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memInfo) }
+        val availMemMb = memInfo.availMem / (1024L * 1024L)
+        val totalMemMb = memInfo.totalMem / (1024L * 1024L)
+        val heapPlan = HeapSafety.plan(
+            requestedMaxMb = maxHeap,
+            requestedMinMb = minHeap,
+            availMemMb = availMemMb,
+            totalMemMb = totalMemMb
+        )
+        if (heapPlan.wasCapped) {
+            appendLogLocal("[VeiMind] RAM safety guard: requested -Xmx${heapPlan.requestedMaxMb}m reduced to -Xmx${heapPlan.maxHeapMb}m (device availMem=${availMemMb}MB, totalMem=${totalMemMb}MB) to prevent system low-memory kill.")
+        }
+        appendLogLocal("[VeiMind] Heap plan: Xms=${heapPlan.minHeapMb}m, Xmx=${heapPlan.maxHeapMb}m, MaxDirectMemorySize=${heapPlan.maxDirectMb}m")
+
         val sysLocale = java.util.Locale.getDefault()
         val config = arrayOf(
             jreHome, libJvm, "$bridgeJar:$jarPath", dataDir, tmpDir, nativeDir,
-            minHeap.toString(), maxHeap.toString(),
+            heapPlan.minHeapMb.toString(), heapPlan.maxHeapMb.toString(),
             sysLocale.language.ifBlank { "en" }, sysLocale.country.ifBlank { "US" }
         )
 
         val extraJvm = ArrayList(io.github.veibai.vml.core.util.CommandLine.sanitizeJvmArgsForJli(splitArgsPreservingQuotes(customJvmArgs)))
+        extraJvm.add("-XX:MaxDirectMemorySize=${heapPlan.maxDirectMb}m")
+        extraJvm.add("-Djava.security.manager=allow")
         if (disableAudio) extraJvm.add("-Dveimind.disableAudio=true")
 
         val gameArgs = ArrayList(splitArgsPreservingQuotes(customGameArgs))
@@ -346,9 +371,34 @@ class GameSession(private val activity: GameActivity) {
                 scheduleFinishBooting(DESKTOP_MAIN_FALLBACK_DELAY_MS)
             }
             "status" -> {
-                _statusText.value = message
-                if (message.contains("主程序") || message.contains("DesktopLauncher", ignoreCase = true)) {
-                    scheduleFinishBooting(DESKTOP_MAIN_FALLBACK_DELAY_MS)
+                when {
+                    message.startsWith("[VML-JVM-CRASH]") -> {
+                        val body = message.removePrefix("[VML-JVM-CRASH]").trim()
+                        cancelScheduledBootFinish()
+                        appendLogLocal("[VeiMind] Java exception reported by in-JVM recorder:\n$body")
+                        val excLine = ExitAnalyzer.firstExceptionLine(body) ?: "Java runtime exception"
+                        _lastError.value = "Java 异常：$excLine"
+                        _crashReport.value = body
+                        _booting.value = false
+                        _cardOpen.value = true
+                    }
+                    message.startsWith("[VML-JVM-EXIT]") -> {
+                        val body = message.removePrefix("[VML-JVM-EXIT]").trim()
+                        appendLogLocal("[VeiMind] System.exit intercepted by recorder:\n$body")
+                        val code = Regex("""code=(\d+)""").find(body)?.groupValues?.get(1)?.toIntOrNull()
+                        lastJvmExitCode = code
+                        if (code != null && code != 0) {
+                            cancelScheduledBootFinish()
+                            _lastError.value = "游戏请求退出（exit code = $code），正在收集退出原因与调用栈…"
+                            _booting.value = false
+                        }
+                    }
+                    else -> {
+                        _statusText.value = message
+                        if (message.contains("主程序") || message.contains("DesktopLauncher", ignoreCase = true)) {
+                            scheduleFinishBooting(DESKTOP_MAIN_FALLBACK_DELAY_MS)
+                        }
+                    }
                 }
             }
             "openUrl" -> {

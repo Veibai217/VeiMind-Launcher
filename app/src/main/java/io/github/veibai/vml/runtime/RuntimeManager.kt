@@ -404,8 +404,11 @@ class RuntimeManager(private val context: Context) {
         val bridgeJar = File(bridgeDir, BRIDGE_JAR_NAME)
         val expectedStamp = runCatching {
             val p = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) p.longVersionCode else @Suppress("DEPRECATION") p.versionCode.toLong()
-        }.getOrDefault(0L) * 10 + (if (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) 1L else 0L)
+            val vc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) p.longVersionCode else @Suppress("DEPRECATION") p.versionCode.toLong()
+            // lastUpdateTime changes on every APK overwrite install (even when versionCode stays the same on same-day builds),
+            // guaranteeing that a rebuilt veimind-bridge.jar in assets is always re-extracted over an older copy.
+            (vc * 31L) xor p.lastUpdateTime
+        }.getOrDefault(System.currentTimeMillis()) * 10 + (if (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) 1L else 0L)
         // Also check asset size to avoid stale bridge after rebuild
         val assetSize = runCatching {
             appContext.assets.openFd("bridge/$BRIDGE_JAR_NAME").use { it.length }

@@ -106,9 +106,14 @@ fun LogsScreen(vm: LauncherViewModel) {
             dataDir.listFiles { f -> f.isFile && f.name.startsWith("hs_err_pid") && f.name.endsWith(".log") }
                 ?.sortedByDescending { it.lastModified() }?.take(3)?.let { candidates.addAll(it) }
             val crashDir = File(dataDir, "crashes")
-            crashDir.listFiles()?.filter { it.isFile && it.extension.equals("txt", true) }?.sortedByDescending { it.lastModified() }?.take(4)?.let {
+            crashDir.listFiles()?.filter { it.isFile && it.extension.equals("txt", true) }?.sortedByDescending { it.lastModified() }?.take(6)?.let {
                 candidates.addAll(it)
             }
+            val mindLocalDir = File(dataDir, ".local/share/Mindustry")
+            mindLocalDir.listFiles { f -> f.isFile && f.name.startsWith("crash_") && f.extension.equals("txt", true) }
+                ?.sortedByDescending { it.lastModified() }?.take(3)?.let { candidates.addAll(it) }
+            File(mindLocalDir, "crashes").listFiles { f -> f.isFile && f.extension.equals("txt", true) }
+                ?.sortedByDescending { it.lastModified() }?.take(3)?.let { candidates.addAll(it) }
             for (f in candidates.distinctBy { it.absolutePath }) {
                 if (f.isFile) {
                     result.add(
