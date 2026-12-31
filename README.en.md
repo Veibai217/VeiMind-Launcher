@@ -233,7 +233,11 @@ The in-app updater checks GitHub Releases in the configurable repository (defaul
 1. **Inside the app:** Open **Logs** (`日志诊断`):
    - Select `vm_stdout.log` (JVM stdout/stderr — contains Java stack traces, native load messages, `GameBootstrap` and EGL logs), `last_log.txt` (Mindustry's own log), or `crashes/veimind-last-crash.txt` (auto-generated crash report).
    - Tap **Copy all** to paste into chat, or **Export log file** to send the `.txt` file.
-2. **In-game:** Tap the translucent **Menu** capsule in the top-right corner for HUD controls (soft keyboard, live log overlay, graceful exit, force stop).
+2. **In-game floating bubble & live log card:**
+   - Once Mindustry enters its main program, the boot card automatically folds into a tiny translucent **Menu** bubble (green dot = running, pulsing blue = starting, red = error) with no full-screen scrim — touches outside the bubble go straight to the game.
+   - **Tap** the bubble to expand the live log card (ANSI color codes stripped; **Follow** auto-scroll toggle and one-tap copy). Drag the **card header** to move it anywhere; tapping outside never dismisses it.
+   - **Drag to hide:** drag the card header into the lower part of the screen (the header highlights and a "Release to collapse" pill appears) and release — or fling downward, tap **Collapse / Resume game**, or press **Back** — to fold it back into the bubble. The bubble itself is draggable too and snaps to the nearest left/right safe edge (position remembered).
+   - Bottom actions cover **Keyboard**, **Quit game** (graceful), and **Force stop**; on boot failure or abnormal exit the card reopens automatically with a **Copy diagnostics** button.
 3. When reporting an issue, include:
    - Mindustry version (e.g. `v160.9`) and OpenJDK runtime version (17/21/25)
    - Device model, Android version and CPU ABI

@@ -403,4 +403,19 @@
     <string name="set_cat_about_desc">Version info, cache cleanup and open-source notes</string>
     <string name="home_quick_actions_title">Quick actions</string>
     <string name="mirror_speed_tip">Multi-source segmented download enabled: v4.gh-proxy.org is used first with concurrent threads; slow mirrors are bypassed automatically.</string>
+    <string name="game_overlay_title">Live Logs</string>
+    <string name="game_overlay_collapse">Collapse</string>
+    <string name="game_overlay_drag_hint">Drag header to move · Drag to bottom to hide</string>
+    <string name="game_overlay_drop_to_collapse">Release to collapse</string>
+    <string name="game_overlay_drop_zone_hint">Release here to collapse logs</string>
+    <string name="game_overlay_copied">Copied</string>
+    <string name="game_overlay_auto_scroll">Follow</string>
+    <string name="game_overlay_running">Running</string>
+    <string name="game_overlay_booting_tag">Starting</string>
+    <string name="game_overlay_error_tag">Error</string>
+    <string name="game_overlay_copy_diagnostics">Copy diagnostics</string>
+    <string name="game_overlay_soft_keyboard">Keyboard</string>
+    <string name="game_overlay_quit_short">Quit game</string>
+    <string name="game_overlay_force_short">Force stop</string>
+    <string name="game_overlay_minimize">Minimize</string>
 </resources>

@@ -47,6 +47,16 @@ class GameSession(private val activity: GameActivity) {
         const val EXTRA_DISABLE_AUDIO = "disable_audio"
         const val EXTRA_USE_MOBILE_UI = "use_mobile_ui"
 
+        private const val LOG_FLUSH_INTERVAL_MS = 180L
+        private const val MAX_RAW_LOG_CHARS = 160_000
+        private const val MAX_RAW_LOG_KEEP = 120_000
+        private const val MAX_CLEAN_LOG_CHARS = 120_000
+        private const val MAX_CLEAN_LOG_KEEP = 90_000
+
+        private const val LOADED_SIGNAL_DELAY_MS = 1200L
+        private const val DESKTOP_MAIN_FALLBACK_DELAY_MS = 7500L
+        private const val ABSOLUTE_BOOT_TIMEOUT_MS = 28_000L
+
         /** Splits command-line argument strings preserving quoted segments ("..." or '...'). */
         fun splitArgsPreservingQuotes(raw: String?): List<String> =
             io.github.veibai.vml.core.util.CommandLine.splitArgsPreservingQuotes(raw)
@@ -72,20 +82,18 @@ class GameSession(private val activity: GameActivity) {
     private val _crashReport = MutableStateFlow<String?>(null)
     val crashReport: StateFlow<String?> = _crashReport.asStateFlow()
 
-    private val _showLogs = MutableStateFlow(false)
-    val showLogs: StateFlow<Boolean> = _showLogs.asStateFlow()
+    private val _cardOpen = MutableStateFlow(true)
+    val cardOpen: StateFlow<Boolean> = _cardOpen.asStateFlow()
 
-    private val _hudOpen = MutableStateFlow(false)
-    val hudOpen: StateFlow<Boolean> = _hudOpen.asStateFlow()
+    private val _tailLogs = MutableStateFlow("")
+    val tailLogs: StateFlow<String> = _tailLogs.asStateFlow()
 
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
-    fun setHudOpen(open: Boolean) { _hudOpen.value = open }
+    fun setCardOpen(open: Boolean) { _cardOpen.value = open }
 
-    fun setShowLogs(open: Boolean) { _showLogs.value = open }
-
-    fun toggleLogs() { _showLogs.value = !_showLogs.value }
+    fun toggleCard() { _cardOpen.value = !_cardOpen.value }
 
     private var sessionCreated = false
     private var jvmLaunchTriggered = false
@@ -96,19 +104,70 @@ class GameSession(private val activity: GameActivity) {
     var surfacePixelHeight: Int = 720
         private set
 
-    private val logBuffer = StringBuilder()
+    private val logBuffer = StringBuilder() // Raw logs preserved for diagnostic files
+    private val cleanLogBuffer = StringBuilder() // ANSI-stripped logs for UI display & copy
+    private val recentCleanLines = ArrayDeque<String>()
     private val logLock = Any()
+
+    @Volatile private var destroyed = false
+    private var logFlushScheduled = false
+    private var lastLogFlushMs = 0L
+
+    // Boot completion scheduling (all touched on Android main thread only)
+    private var bootFinishGeneration = 0
+    private var scheduledBootFinishAtMs = Long.MAX_VALUE
+
+    private val logFlushRunnable = Runnable {
+        if (destroyed) return@Runnable
+        synchronized(logLock) {
+            logFlushScheduled = false
+            lastLogFlushMs = System.currentTimeMillis()
+            _logs.value = cleanLogBuffer.toString()
+            _tailLogs.value = recentCleanLines.joinToString("\n")
+        }
+    }
+
+    private fun scheduleLogFlush() {
+        if (destroyed) return
+        synchronized(logLock) {
+            if (logFlushScheduled) return
+            logFlushScheduled = true
+            val elapsed = System.currentTimeMillis() - lastLogFlushMs
+            val delay = if (elapsed >= LOG_FLUSH_INTERVAL_MS) 0L else LOG_FLUSH_INTERVAL_MS - elapsed
+            mainHandler.postDelayed(logFlushRunnable, delay)
+        }
+    }
+
+    private fun ingestLogText(raw: String) {
+        val cleaned = LogTextSanitizer.clean(raw)
+        synchronized(logLock) {
+            logBuffer.append(raw)
+            if (logBuffer.length > MAX_RAW_LOG_CHARS) {
+                logBuffer.delete(0, logBuffer.length - MAX_RAW_LOG_KEEP)
+            }
+            cleanLogBuffer.append(cleaned)
+            if (cleanLogBuffer.length > MAX_CLEAN_LOG_CHARS) {
+                cleanLogBuffer.delete(0, cleanLogBuffer.length - MAX_CLEAN_LOG_KEEP)
+            }
+            for (line in cleaned.split('\n')) {
+                val trimmedLine = line.trimEnd('\r')
+                if (trimmedLine.isNotBlank()) {
+                    recentCleanLines.addLast(trimmedLine)
+                    while (recentCleanLines.size > 4) recentCleanLines.removeFirst()
+                }
+            }
+        }
+        scheduleLogFlush()
+        val looksLoaded = raw.contains("Total time to load", ignoreCase = true) ||
+            raw.contains("community servers", ignoreCase = true)
+        if (looksLoaded) {
+            mainHandler.post { onLoadCompleteSignalDetected() }
+        }
+    }
 
     private val listener = object : GameVmListener {
         override fun onLog(line: String) {
-            synchronized(logLock) {
-                logBuffer.append(line)
-                if (logBuffer.length > 160_000) {
-                    logBuffer.delete(0, logBuffer.length - 120_000)
-                }
-                val snapshot = logBuffer.toString()
-                mainHandler.post { _logs.value = snapshot }
-            }
+            ingestLogText(line)
         }
 
         override fun onEvent(type: String, message: String) {
@@ -229,7 +288,51 @@ class GameSession(private val activity: GameActivity) {
         if (!ok) {
             _lastError.value = _lastError.value ?: "nativeStartJvm returned false"
             _booting.value = false
+            _cardOpen.value = true
             appendLogLocal("[VeiMind] Failed to start native JVM thread")
+        } else {
+            // Absolute safety net: never leave a blocking boot card up forever.
+            val gen = bootFinishGeneration
+            mainHandler.postDelayed({
+                if (gen == bootFinishGeneration && _booting.value && _lastError.value == null && _running.value) {
+                    finishBootingNow()
+                }
+            }, ABSOLUTE_BOOT_TIMEOUT_MS)
+        }
+    }
+
+    private fun onLoadCompleteSignalDetected() {
+        if (_booting.value && _lastError.value == null) {
+            scheduleFinishBooting(LOADED_SIGNAL_DELAY_MS)
+        }
+    }
+
+    private fun scheduleFinishBooting(delayMs: Long) {
+        if (!_booting.value || _lastError.value != null) return
+        val now = System.currentTimeMillis()
+        if (scheduledBootFinishAtMs <= now + delayMs) return // Already scheduled sooner
+        scheduledBootFinishAtMs = now + delayMs
+        val gen = ++bootFinishGeneration
+        mainHandler.postDelayed({
+            if (gen == bootFinishGeneration && _booting.value && _lastError.value == null) {
+                finishBootingNow()
+            }
+        }, delayMs)
+    }
+
+    private fun cancelScheduledBootFinish() {
+        bootFinishGeneration++
+        scheduledBootFinishAtMs = Long.MAX_VALUE
+    }
+
+    private fun finishBootingNow() {
+        if (!_booting.value) return
+        cancelScheduledBootFinish()
+        _booting.value = false
+        if (_lastError.value == null && _crashReport.value == null) {
+            // Automatically fold into the tiny floating bubble once the game is up.
+            _cardOpen.value = false
+            appendLogLocal("[VeiMind] Game entered main UI; overlay folded to floating bubble.")
         }
     }
 
@@ -240,9 +343,14 @@ class GameSession(private val activity: GameActivity) {
             "jvm_created" -> _statusText.value = "JVM 已创建，正在加载原生桥接库…"
             "game_starting" -> {
                 _statusText.value = "正在进入 Mindustry 主程序…"
-                mainHandler.postDelayed({ _booting.value = false }, 3500)
+                scheduleFinishBooting(DESKTOP_MAIN_FALLBACK_DELAY_MS)
             }
-            "status" -> _statusText.value = message
+            "status" -> {
+                _statusText.value = message
+                if (message.contains("主程序") || message.contains("DesktopLauncher", ignoreCase = true)) {
+                    scheduleFinishBooting(DESKTOP_MAIN_FALLBACK_DELAY_MS)
+                }
+            }
             "openUrl" -> {
                 runCatching {
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(message)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -263,12 +371,16 @@ class GameSession(private val activity: GameActivity) {
                 }
             }
             "error" -> {
+                cancelScheduledBootFinish()
                 _lastError.value = message
                 _booting.value = false
+                _cardOpen.value = true
             }
             "crashDetail" -> {
+                cancelScheduledBootFinish()
                 _crashReport.value = message
                 _booting.value = false
+                _cardOpen.value = true
             }
             "exiting" -> {
                 appendLogLocal("[VeiMind] Graceful exit initiated by game…")
@@ -294,9 +406,11 @@ class GameSession(private val activity: GameActivity) {
                 mainHandler.postDelayed({ Process.killProcess(Process.myPid()) }, 400)
             }, 400)
         } else {
+            cancelScheduledBootFinish()
             appendLogLocal("[VeiMind] Session ended abnormally with exitCode=$exitCode. Diagnostic report saved.")
             _lastError.value = (_lastError.value ?: "Mindustry 异常退出 (exit code = $exitCode)") +
                 "\n已生成完整诊断报告（见下方复制按钮），请发送给开发者排查。"
+            _cardOpen.value = true
         }
     }
 
@@ -327,8 +441,24 @@ class GameSession(private val activity: GameActivity) {
     }
 
     fun onDestroySession() {
+        destroyed = true
         if (sessionCreated) runCatching { NativeVmBridge.nativeDestroySession() }
         mainHandler.removeCallbacksAndMessages(null)
+    }
+
+    fun buildDiagnosticReport(instanceName: String): String = buildString {
+        appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} (${Build.SUPPORTED_ABIS.joinToString()})")
+        appendLine("App version: ${io.github.veibai.vml.BuildConfig.VERSION_NAME}")
+        appendLine("Instance: $instanceName")
+        appendLine("Status: ${_statusText.value}")
+        _lastError.value?.let { appendLine("Error: $it") }
+        _crashReport.value?.takeIf { it.isNotBlank() }?.let {
+            appendLine("--- HotSpot Crash Report (hs_err / vm_stdout) ---")
+            appendLine(it)
+        }
+        appendLine("--- Full session logs ---")
+        val snap = synchronized(logLock) { cleanLogBuffer.toString() }
+        append(snap)
     }
 
     /** Reads/writes a small file in dataDir for cross-process playtime & crash diagnostics. */
@@ -376,12 +506,7 @@ class GameSession(private val activity: GameActivity) {
     }
 
     private fun appendLogLocal(text: String) {
-        synchronized(logLock) {
-            val stamp = clockFormat.format(Date())
-            logBuffer.append(stamp).append(' ').append(text).append('\n')
-            if (logBuffer.length > 160_000) logBuffer.delete(0, logBuffer.length - 120_000)
-            val snap = logBuffer.toString()
-            mainHandler.post { _logs.value = snap }
-        }
+        val stamp = clockFormat.format(Date())
+        ingestLogText("$stamp $text\n")
     }
 }

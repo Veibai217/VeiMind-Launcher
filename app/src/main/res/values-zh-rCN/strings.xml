@@ -402,4 +402,19 @@
     <string name="set_cat_about_desc">版本信息、缓存清理与开源说明</string>
     <string name="home_quick_actions_title">快捷入口</string>
     <string name="mirror_speed_tip">已启用多源并发分块下载：优先使用 v4.gh-proxy.org 加速，自动多线程叠加带宽；单节点变慢时自动熔断并切换其他源续传。</string>
+    <string name="game_overlay_title">实时日志</string>
+    <string name="game_overlay_collapse">收起</string>
+    <string name="game_overlay_drag_hint">拖动标题栏移动 · 拖到屏幕中下方隐藏</string>
+    <string name="game_overlay_drop_to_collapse">松手收起为悬浮按钮</string>
+    <string name="game_overlay_drop_zone_hint">拖到此处松手即可收起日志</string>
+    <string name="game_overlay_copied">已复制</string>
+    <string name="game_overlay_auto_scroll">跟随</string>
+    <string name="game_overlay_running">运行中</string>
+    <string name="game_overlay_booting_tag">启动中</string>
+    <string name="game_overlay_error_tag">异常</string>
+    <string name="game_overlay_copy_diagnostics">复制诊断报告</string>
+    <string name="game_overlay_soft_keyboard">软键盘</string>
+    <string name="game_overlay_quit_short">优雅退出</string>
+    <string name="game_overlay_force_short">强制结束</string>
+    <string name="game_overlay_minimize">最小化</string>
 </resources>
