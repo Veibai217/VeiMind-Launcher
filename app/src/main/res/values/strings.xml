@@ -402,4 +402,5 @@
     <string name="set_cat_about">About &amp; storage</string>
     <string name="set_cat_about_desc">Version info, cache cleanup and open-source notes</string>
     <string name="home_quick_actions_title">Quick actions</string>
+    <string name="mirror_speed_tip">Multi-source segmented download enabled: v4.gh-proxy.org is used first with concurrent threads; slow mirrors are bypassed automatically.</string>
 </resources>

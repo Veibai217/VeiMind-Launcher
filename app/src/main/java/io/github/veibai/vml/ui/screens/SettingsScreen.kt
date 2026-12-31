@@ -568,6 +568,13 @@ fun SettingsScreen(
                                 }
                             }
 
+                            Text(
+                                text = stringResource(R.string.mirror_speed_tip),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+
                             GroupDivider()
 
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

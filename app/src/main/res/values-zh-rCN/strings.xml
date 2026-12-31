@@ -401,4 +401,5 @@
     <string name="set_cat_about">关于与存储</string>
     <string name="set_cat_about_desc">版本信息、缓存清理与开源说明</string>
     <string name="home_quick_actions_title">快捷入口</string>
+    <string name="mirror_speed_tip">已启用多源并发分块下载：优先使用 v4.gh-proxy.org 加速，自动多线程叠加带宽；单节点变慢时自动熔断并切换其他源续传。</string>
 </resources>

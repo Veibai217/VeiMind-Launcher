@@ -161,24 +161,14 @@ object Http {
         finalFile: File,
         isCancelled: () -> Boolean = { false },
         onProgress: suspend (DownloadProgress) -> Unit
-    ): File = withContext(Dispatchers.IO) {
-        finalFile.parentFile?.mkdirs()
-        val partFile = File(finalFile.parentFile, finalFile.name + ".part")
-        var lastError: Throwable? = null
-
-        for (candidate in candidateUrls.distinct()) {
-            try {
-                coroutineContext[kotlinx.coroutines.Job]?.let { job ->
-                    if (!job.isActive || isCancelled()) throw kotlinx.coroutines.CancellationException("Cancelled")
-                }
-                downloadSingleCandidate(candidate, partFile, finalFile, isCancelled, onProgress)
-                return@withContext finalFile
-            } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
-                lastError = t
-            }
-        }
-        throw lastError ?: IOException("All download mirrors failed")
+    ): File {
+        // Delegates to multi-source parallel segmented downloader with slow-connection circuit breaking.
+        return SegmentedDownloader.download(
+            candidateUrls = candidateUrls,
+            finalFile = finalFile,
+            isCancelled = isCancelled,
+            onProgress = onProgress
+        )
     }
 
     private suspend fun downloadSingleCandidate(

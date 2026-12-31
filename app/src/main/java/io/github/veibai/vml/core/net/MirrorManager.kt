@@ -63,79 +63,87 @@ class MirrorManager(private val settingsStore: SettingsStore) {
      */
     fun candidates(url: String): List<String> {
         val s = settingsStore.current
-        val mode = s.mirrorMode
-        val customPrefix = s.customMirrorPrefix.ifBlank { DEFAULT_PROXY }
-
-        return when (mode) {
-            "direct" -> listOf(url)
-            "ghproxy" -> githubCandidates(url, listOf(DEFAULT_PROXY), fallbackDirectFirst = false)
-            "custom" -> githubCandidates(url, listOf(customPrefix, DEFAULT_PROXY), fallbackDirectFirst = false)
-            else -> { // auto
-                val preferMirror = _probe.value.profile == NetworkProfile.CN_MIRROR_RECOMMENDED
-                githubCandidates(url, listOf(DEFAULT_PROXY), fallbackDirectFirst = !preferMirror)
-            }
-        }
-    }
-
-    private fun githubCandidates(url: String, prefixes: List<String>, fallbackDirectFirst: Boolean): List<String> {
-        if (!isGithubUrl(url)) return listOf(url)
-        val proxied = prefixes.map { normalizePrefix(it) + url }
-        val rawAlt = jsDelivrAlternative(url)?.let { listOf(it) }.orEmpty()
-        val zipballAlt = zipballArchiveAlternative(url)?.let { listOf(it) }.orEmpty()
-
-        val list = LinkedHashSet<String>()
-        if (fallbackDirectFirst) {
-            list.add(url)
-            list.addAll(proxied)
-            list.addAll(zipballAlt)
-            list.addAll(rawAlt)
-        } else {
-            list.addAll(proxied)
-            list.addAll(zipballAlt)
-            list.add(url)
-            list.addAll(rawAlt)
-        }
-        return list.toList()
-    }
-
-    private fun isGithubUrl(url: String): Boolean {
-        val lower = url.lowercase()
-        return lower.startsWith("https://github.com/") ||
-            lower.startsWith("http://github.com/") ||
-            lower.startsWith("https://raw.githubusercontent.com/") ||
-            lower.startsWith("https://objects.githubusercontent.com/") ||
-            lower.startsWith("https://codeload.github.com/") ||
-            lower.startsWith("https://api.github.com/")
-    }
-
-    private fun normalizePrefix(prefix: String): String =
-        if (prefix.endsWith('/')) prefix else "$prefix/"
-
-    /** Mirrors raw.githubusercontent.com URLs through jsDelivr CDN (same fallback used by Mindustry). */
-    fun jsDelivrAlternative(url: String): String? {
-        val prefix = "https://raw.githubusercontent.com/"
-        if (!url.startsWith(prefix)) return null
-        val rest = url.removePrefix(prefix)
-        val parts = rest.split('/', limit = 3)
-        if (parts.size < 3) return null
-        val owner = parts[0]
-        val repo = parts[1]
-        val branchAndPath = parts[2]
-        return "https://cdn.jsdelivr.net/gh/$owner/$repo@$branchAndPath"
-    }
-
-    /** GitHub zipball API URLs also work via regular github.com archive links. */
-    private fun zipballArchiveAlternative(url: String): String? {
-        val regex = Regex("""https?://api\.github\.com/repos/([^/]+)/([^/]+)/zipball/(.+)""")
-        val m = regex.find(url) ?: return null
-        val owner = m.groupValues[1]
-        val repo = m.groupValues[2]
-        val ref = m.groupValues[3]
-        return "https://github.com/$owner/$repo/archive/$ref.zip"
+        return buildCandidateUrls(url, s.mirrorMode, s.customMirrorPrefix)
     }
 
     companion object {
         const val DEFAULT_PROXY = "https://v4.gh-proxy.org/"
+
+        /**
+         * Pure mirror priority builder (unit-testable without Android Context).
+         *
+         * Rules:
+         * - File downloads (Releases / archive / raw): mirror prefix `https://v4.gh-proxy.org/` + original URL
+         *   is FIRST by default, with direct GitHub included as concurrent secondary source & fallback.
+         * - API JSON endpoints (`api.github.com`): direct first (mirrors may not proxy REST API), mirror as rate-limit fallback.
+         * - `direct` mode respects user choice of direct-only.
+         */
+        fun buildCandidateUrls(url: String, mode: String, customPrefix: String = DEFAULT_PROXY): List<String> {
+            val lower = url.lowercase()
+            val isGh = lower.startsWith("https://github.com/") ||
+                lower.startsWith("http://github.com/") ||
+                lower.startsWith("https://raw.githubusercontent.com/") ||
+                lower.startsWith("https://objects.githubusercontent.com/") ||
+                lower.startsWith("https://codeload.github.com/") ||
+                lower.startsWith("https://api.github.com/")
+            if (!isGh) return listOf(url)
+            if (mode == "direct") return listOf(url)
+
+            val isApi = lower.startsWith("https://api.github.com/")
+            fun norm(p: String) = if (p.endsWith('/')) p else "$p/"
+            val proxyP = norm(DEFAULT_PROXY)
+            val customP = norm(customPrefix.ifBlank { DEFAULT_PROXY })
+
+            val rawAlt = jsDelivrForRaw(url)?.let { listOf(it) } ?: emptyList()
+            val archiveAlt = zipballToArchive(url)?.let { listOf(it) } ?: emptyList()
+
+            val out = LinkedHashSet<String>()
+            when (mode) {
+                "ghproxy" -> {
+                    if (isApi) {
+                        out.add(url); out.add(proxyP + url)
+                    } else {
+                        out.add(proxyP + url); out.add(url)
+                    }
+                    out.addAll(archiveAlt)
+                    out.addAll(rawAlt)
+                }
+                "custom" -> {
+                    if (isApi) {
+                        out.add(url); out.add(customP + url); out.add(proxyP + url)
+                    } else {
+                        out.add(customP + url); out.add(proxyP + url); out.add(url)
+                    }
+                    out.addAll(archiveAlt)
+                    out.addAll(rawAlt)
+                }
+                else -> { // "auto" -> mirror-accelerated by default for files (fast in mainland China)
+                    if (isApi) {
+                        out.add(url); out.add(proxyP + url)
+                    } else {
+                        out.add(proxyP + url); out.add(url)
+                    }
+                    // jsDelivr CDN first alternative for raw files, direct GitHub already present
+                    out.addAll(rawAlt)
+                    out.addAll(archiveAlt)
+                }
+            }
+            return out.toList()
+        }
+
+        fun jsDelivrForRaw(url: String): String? {
+            val prefix = "https://raw.githubusercontent.com/"
+            if (!url.startsWith(prefix)) return null
+            val rest = url.removePrefix(prefix)
+            val parts = rest.split('/', limit = 3)
+            if (parts.size < 3) return null
+            return "https://cdn.jsdelivr.net/gh/${parts[0]}/${parts[1]}@${parts[2]}"
+        }
+
+        fun zipballToArchive(url: String): String? {
+            val m = Regex("""https?://api\.github\.com/repos/([^/]+)/([^/]+)/zipball/(.+)""").find(url) ?: return null
+            return "https://github.com/${m.groupValues[1]}/${m.groupValues[2]}/archive/${m.groupValues[3]}.zip"
+        }
 
         @Volatile private var instance: MirrorManager? = null
         fun get(context: android.content.Context): MirrorManager =
