@@ -1,0 +1,165 @@
+import java.text.SimpleDateFormat
+import java.util.TimeZone
+
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+// ---------------------------------------------------------------------------
+// Automated version naming:
+//   release -> Official-YYYYmmdd (versionCode = YYYYmmdd)
+//   debug   -> Beta-YYYYmmdd
+// Override for reproducible CI builds via -PbuildDate=20261231
+// ---------------------------------------------------------------------------
+def dateFormat = new SimpleDateFormat('yyyyMMdd')
+dateFormat.timeZone = TimeZone.getTimeZone('Asia/Shanghai')
+def buildDate = project.findProperty('buildDate')?.toString() ?: dateFormat.format(new Date())
+def releaseVersionName = "Official-${buildDate}"
+def betaVersionName = "Beta-${buildDate}"
+def autoVersionCode = buildDate.toInteger()
+
+// ---------------------------------------------------------------------------
+// Signing configuration loaded from gitignored keystore.properties.
+// Supports both "key=value" and Groovy-style "key value" formats so exported
+// keystone.prop files can be consumed with minimal edits.
+// ---------------------------------------------------------------------------
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+def hasReleaseKeystore = false
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.eachLine { raw ->
+        def line = raw.trim()
+        if (!line.isEmpty() && !line.startsWith('#')) {
+            def m = (line =~ /^(\w+)\s*(?:=|\s)\s*"?([^"\s]+)"?$/)
+            if (m.find()) keystoreProps.setProperty(m.group(1), m.group(2))
+        }
+    }
+    def sf = keystoreProps.getProperty('storeFile', '')
+    if (!sf.isEmpty() && rootProject.file(sf).exists()) hasReleaseKeystore = true
+} else {
+    println('[VeiMind] keystore.properties not found. Release build falls back to debug signing (unsigned-for-release).')
+}
+
+android {
+    namespace 'io.github.veibai.vml'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    ndkVersion '27.0.12077973'
+
+    defaultConfig {
+        applicationId 'io.github.veibai.vml'
+        minSdk 26
+        targetSdk 35
+        versionCode autoVersionCode
+        versionName releaseVersionName
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
+
+        buildConfigField 'String', 'BUILD_DATE', "\"${buildDate}\""
+        buildConfigField 'String', 'DEFAULT_UPDATE_REPO', '"Veibai217/VeiMind-Launcher"'
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseKeystore) {
+                def sf = keystoreProps.getProperty('storeFile')
+                def f = rootProject.file(sf)
+                storeFile f
+                storePassword keystoreProps.getProperty('storePassword')
+                keyAlias keystoreProps.getProperty('keyAlias')
+                keyPassword keystoreProps.getProperty('keyPassword', keystoreProps.getProperty('storePassword'))
+                storeType 'PKCS12'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
+        }
+        debug {
+            minifyEnabled false
+            shrinkResources false
+            applicationIdSuffix ''
+        }
+    }
+
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    packaging {
+        jniLibs {
+            // Extract native libraries to filesystem so embedded HotSpot JVM can System.load() them by path.
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += [
+                'META-INF/DEPENDENCIES',
+                'META-INF/AL2.0',
+                'META-INF/LGPL2.1',
+                'META-INF/*.version',
+                'META-INF/versions/**',
+                'DebugProbesKt.bin'
+            ]
+        }
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+    androidComponents.onVariants(androidComponents.selector().all(), { variant ->
+    def vName = variant.buildType == 'debug' ? betaVersionName : releaseVersionName
+    variant.outputs.each { output ->
+        output.versionName.set(vName)
+        output.versionCode.set(autoVersionCode)
+    }
+} as org.gradle.api.Action)
+
+dependencies {
+    def composeBom = platform('androidx.compose:compose-bom:2024.12.01')
+    implementation composeBom
+
+    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation 'androidx.activity:activity-compose:1.9.3'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.animation:animation'
+
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'org.tukaani:xz:1.9'
+
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

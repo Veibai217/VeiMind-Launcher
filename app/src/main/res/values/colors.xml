@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_ic_launcher">#FFFFFF</color>
+    <color name="bg_ic_launcher_tint_blue">#DBEAFE</color>
+    <color name="bg_ic_launcher_tint_green">#D1FAE5</color>
+    <color name="bg_ic_launcher_tint_purple">#EDE9FE</color>
+    <color name="bg_ic_launcher_tint_amber">#FEF3C7</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="brand_primary">#3B5BDB</color>
+    <color name="ic_notification_color">#3B5BDB</color>
+</resources>

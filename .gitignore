@@ -1,0 +1,32 @@
+# Gradle / IDE
+*.iml
+.gradle/
+.kotlin/
+
+build/
+**/build/
+.idea/
+.vscode/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing secrets - NEVER commit private keys or passwords to GitHub
+keystore.properties
+*.jks
+*.keystore
+keystore-local/
+signing-local/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Bridge native intermediate build outputs (sources & scripts live in bridge-native/)
+bridge-native/sdl2-patched/
+bridge-native/build-*/
+bridge-native/*.log
+bridge-native/jni_gen/*.class
+
+bridge-native/deps/

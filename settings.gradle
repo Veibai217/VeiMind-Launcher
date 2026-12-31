@@ -1,0 +1,27 @@
+pluginManagement {
+    repositories {
+        maven { url 'https://dl.google.com/android/maven2/' }
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://mirrors.tencent.com/nexus/repository/maven-public/' }
+        maven { url 'https://maven.aliyun.com/repository/central' }
+        maven { url 'https://repo1.maven.org/maven2/' }
+        mavenCentral()
+        google()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        maven { url 'https://dl.google.com/android/maven2/' }
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://mirrors.tencent.com/nexus/repository/maven-public/' }
+        maven { url 'https://maven.aliyun.com/repository/central' }
+        maven { url 'https://repo1.maven.org/maven2/' }
+        mavenCentral()
+        google()
+    }
+}
+
+rootProject.name = 'VeiMind-Launcher'
+include ':app'
