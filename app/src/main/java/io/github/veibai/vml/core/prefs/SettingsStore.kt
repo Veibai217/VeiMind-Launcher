@@ -13,6 +13,7 @@ data class AppSettings(
     val darkMode: String = "system", // system | light | dark
     val customFontPath: String? = null,
     val fontScale: Float = 1.0f,
+    val uiScale: Float = 1.0f,
     val localeTag: String = "zh-CN", // system | zh-CN | zh-TW | en
     val customLogoPath: String? = null,
     val iconAliasIndex: Int = 0, // 0 white(default), 1 blue, 2 green, 3 purple, 4 amber
@@ -48,6 +49,7 @@ class SettingsStore(context: Context) {
             darkMode = prefs.getString("dark_mode", "system") ?: "system",
             customFontPath = prefs.getString("font_path", null),
             fontScale = prefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.25f),
+            uiScale = prefs.getFloat("ui_scale", 1.0f).coerceIn(0.70f, 1.35f),
             localeTag = prefs.getString("locale_tag", "zh-CN") ?: "zh-CN",
             customLogoPath = prefs.getString("custom_logo", null),
             iconAliasIndex = prefs.getInt("icon_alias", 0).coerceIn(0, 4),
@@ -73,6 +75,7 @@ class SettingsStore(context: Context) {
             .putString("dark_mode", s.darkMode)
             .putString("font_path", s.customFontPath)
             .putFloat("font_scale", s.fontScale)
+            .putFloat("ui_scale", s.uiScale.coerceIn(0.70f, 1.35f))
             .putString("locale_tag", s.localeTag)
             .putString("custom_logo", s.customLogoPath)
             .putInt("icon_alias", s.iconAliasIndex)

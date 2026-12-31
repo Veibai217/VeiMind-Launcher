@@ -359,4 +359,20 @@
     <string name="game_hud_touch_help">Touch = left click/drag; two-finger tap = right click; two-finger slide = scroll.</string>
     <string name="game_hud_quit_confirm">Force-quit may lose unsaved progress. Use graceful quit first.</string>
     <string name="common_default_label">Default</string>
+    <string name="set_ui_scale">UI size</string>
+    <string name="set_ui_scale_desc">Scales cards, buttons, spacing and text together. Lower values show more items on screen.</string>
+    <string name="preset_compact">Compact</string>
+    <string name="preset_small">Small</string>
+    <string name="preset_normal">Standard</string>
+    <string name="preset_large">Large</string>
+    <string name="preset_xlarge">Extra large</string>
+    <string name="view_grid">Grid</string>
+    <string name="view_list">List</string>
+    <string name="mod_target_short">Target</string>
+    <string name="mod_save_to_other">Save to phone location...</string>
+    <string name="install_to_instance_prefix">Into: </string>
+    <string name="unclean_exit_title">Last game session ended abnormally</string>
+    <string name="unclean_exit_hint">The game process was terminated by a native crash or by the system. Latest crash report is shown below - copy and send it to the developer.</string>
+    <string name="mod_details">Mod details</string>
+    <string name="open_repo">Open repository</string>
 </resources>

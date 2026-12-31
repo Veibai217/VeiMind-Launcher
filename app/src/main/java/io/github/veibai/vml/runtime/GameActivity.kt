@@ -219,42 +219,51 @@ class GameActivity : ComponentActivity() {
                     contentAlignment = Alignment.Center
                 ) {
                     Card(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = darkCard),
-                        modifier = Modifier.widthIn(min = 360.dp, max = 620.dp)
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .widthIn(min = 360.dp, max = 680.dp)
                     ) {
-                        Column(modifier = Modifier.padding(24.dp)) {
+                        var copiedHint by remember { mutableStateOf(false) }
+                        val crashReport by session.crashReport.collectAsState()
+                        Column(
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 16.dp)
+                        ) {
                             Text(
                                 text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = onDark,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(text = instanceName, color = Color(0xFFAAB2C0), fontSize = 13.sp)
-                            Spacer(modifier = Modifier.height(18.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(text = instanceName, color = Color(0xFFAAB2C0), fontSize = 12.sp)
 
                             if (booting && lastError == null) {
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(
                                         color = Color(0xFF82B1FF),
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 3.dp
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.5.dp
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
                                     Text(status, color = onDark, style = MaterialTheme.typography.bodyMedium)
                                 }
-                                Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Color(0xFF82B1FF))
                             }
 
                             if (lastError != null) {
+                                Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = stringResource(R.string.game_hud_boot_failed),
                                     color = Color(0xFFFF8A80),
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
                                 SelectionContainer {
                                     Text(
                                         text = lastError ?: "",
@@ -265,31 +274,78 @@ class GameActivity : ComponentActivity() {
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
-                            val tail = logs.lines().filter { it.isNotBlank() }.takeLast(6).joinToString("\n")
+                            if (!crashReport.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "HotSpot Crash Report (hs_err / vm_stdout):",
+                                    color = Color(0xFFFF8A80),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFF0D1017),
+                                    modifier = Modifier.fillMaxWidth().height(140.dp)
+                                ) {
+                                    SelectionContainer {
+                                        Text(
+                                            text = crashReport!!,
+                                            color = Color(0xFFB0BEC5),
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            modifier = Modifier.padding(8.dp).verticalScroll(rememberScrollState())
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            val tail = logs.lines().filter { it.isNotBlank() }.takeLast(5).joinToString("\n")
                             SelectionContainer {
                                 Text(
                                     text = tail.ifBlank { stringResource(R.string.loading) },
                                     color = Color(0xFF9AA4B5),
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    maxLines = 8,
+                                    maxLines = 5,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(18.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (lastError != null) {
-                                    Button(onClick = { session.forceStopProcess() }) {
+                                    Button(
+                                        onClick = {
+                                            val fullDiag = buildString {
+                                                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} (${Build.SUPPORTED_ABIS.joinToString()})")
+                                                appendLine("App version: ${io.github.veibai.vml.BuildConfig.VERSION_NAME}")
+                                                appendLine("Instance: $instanceName")
+                                                appendLine("Error: ${session.lastError.value}")
+                                                if (!crashReport.isNullOrBlank()) appendLine(crashReport)
+                                                appendLine("--- Full session logs ---")
+                                                appendLine(session.logs.value)
+                                            }
+                                            clipboard.setText(AnnotatedString(fullDiag))
+                                            copiedHint = true
+                                        },
+                                        contentPadding = ButtonDefaults.ContentPadding
+                                    ) {
+                                        Text(stringResource(R.string.logs_copy_all), fontSize = 12.sp)
+                                    }
+                                    TextButton(onClick = { session.forceStopProcess() }) {
                                         Text(stringResource(R.string.game_hud_back_launcher))
                                     }
-                                } else {
-                                    OutlinedButton(onClick = { session.setHudOpen(true) }) {
-                                        Text(stringResource(R.string.menu))
+                                    if (copiedHint) {
+                                        Text("已复制", color = Color(0xFF80CBC4), fontSize = 12.sp)
                                     }
-                                    TextButton(onClick = { clipboard.setText(AnnotatedString(logs)) }) {
-                                        Text(stringResource(R.string.copy))
+                                } else {
+                                    OutlinedButton(onClick = { session.toggleLogs() }) {
+                                        Text(stringResource(R.string.game_hud_logs), fontSize = 12.sp)
+                                    }
+                                    TextButton(onClick = { session.forceStopProcess() }) {
+                                        Text(stringResource(R.string.launch_stop))
                                     }
                                 }
                             }

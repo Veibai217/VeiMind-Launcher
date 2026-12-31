@@ -81,9 +81,16 @@ fun LogsScreen(vm: LauncherViewModel) {
     val instances by vm.instances.collectAsState()
     val liveLogs by LauncherLogBuffer.logs.collectAsState()
 
-    var selectedFilePath by remember { mutableStateOf<String?>(null) } // null = live launcher log
-    var fileContent by remember { mutableStateOf("") }
     var reloadCounter by remember { mutableStateOf(0) }
+    val uncleanExit = remember(reloadCounter) { io.github.veibai.vml.runtime.RunningGameTracker.peekUncleanExit(context) }
+    val uncleanReport = remember(uncleanExit, reloadCounter) {
+        uncleanExit?.let { io.github.veibai.vml.runtime.RunningGameTracker.buildCrashReportFromDisk(it.dataDir) }
+    }
+    var showUncleanCard by remember { mutableStateOf(uncleanExit != null) }
+    var selectedFilePath by remember {
+        mutableStateOf<String?>(null)
+    }
+    var fileContent by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("") }
     var autoScroll by remember { mutableStateOf(true) }
 
@@ -92,9 +99,11 @@ fun LogsScreen(vm: LauncherViewModel) {
         for (inst in instances) {
             val dataDir = inst.resolveDataDir(context)
             val candidates = mutableListOf(
-                File(dataDir, "last_log.txt"),
-                File(dataDir, "vm_stdout.log")
+                File(dataDir, "vm_stdout.log"),
+                File(dataDir, "last_log.txt")
             )
+            dataDir.listFiles { f -> f.isFile && f.name.startsWith("hs_err_pid") && f.name.endsWith(".log") }
+                ?.sortedByDescending { it.lastModified() }?.take(3)?.let { candidates.addAll(it) }
             val crashDir = File(dataDir, "crashes")
             crashDir.listFiles()?.filter { it.isFile && it.extension.equals("txt", true) }?.sortedByDescending { it.lastModified() }?.take(4)?.let {
                 candidates.addAll(it)
@@ -154,9 +163,54 @@ fun LogsScreen(vm: LauncherViewModel) {
         }
     }
 
+    // Auto-select newest crash log if present on first entry
+    LaunchedEffect(logFiles.isNotEmpty()) {
+        if (selectedFilePath == null && logFiles.isNotEmpty()) {
+            val newest = logFiles.firstOrNull { it.label.contains("crash", true) || it.label.contains("hs_err", true) }
+            if (newest != null && System.currentTimeMillis() - newest.file.lastModified() < 30 * 60_000L) {
+                selectedFilePath = newest.id
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
+    if (showUncleanCard && uncleanExit != null && uncleanReport != null) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+        ) {
+            Column(modifier = Modifier.padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.unclean_exit_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(uncleanReport))
+                        UiNotifier.success(context.getString(R.string.logs_copied), durationMs = 1500)
+                    }, modifier = Modifier.height(28.dp)) { Text(stringResource(R.string.logs_copy_all), style = MaterialTheme.typography.labelSmall) }
+                    TextButton(onClick = {
+                        exportContent = uncleanReport
+                        exportLauncher.launch("veimind-crash-report-${System.currentTimeMillis()}.txt")
+                    }, modifier = Modifier.height(28.dp)) { Text(stringResource(R.string.logs_export), style = MaterialTheme.typography.labelSmall) }
+                    TextButton(onClick = {
+                        showUncleanCard = false
+                        io.github.veibai.vml.runtime.RunningGameTracker.clearLastReport()
+                    }, modifier = Modifier.height(28.dp)) { Text(stringResource(R.string.close), style = MaterialTheme.typography.labelSmall) }
+                }
+                Text(stringResource(R.string.unclean_exit_hint), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = uncleanReport.take(600),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
     Row(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Left source selector
         Surface(
@@ -268,4 +322,5 @@ fun LogsScreen(vm: LauncherViewModel) {
             }
         }
     }
-}
+}    }
+

@@ -235,6 +235,60 @@ fun SettingsScreen(
                 }
             }
 
+            // UI Scale card (new: scales whole launcher UI)
+            SectionCard(
+                title = stringResource(R.string.set_ui_scale),
+                subtitle = stringResource(R.string.set_ui_scale_desc),
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${(settings.uiScale * 100).toInt()}%",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TextButton(
+                            onClick = { vm.settingsStore.update { it.copy(uiScale = 1.0f) } },
+                            modifier = Modifier.height(30.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) { Text(stringResource(R.string.reset), style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+            ) {
+                val scalePresets = listOf(
+                    Triple(0.80f, stringResource(R.string.preset_compact), 80),
+                    Triple(0.90f, stringResource(R.string.preset_small), 90),
+                    Triple(1.00f, stringResource(R.string.preset_normal), 100),
+                    Triple(1.10f, stringResource(R.string.preset_large), 110),
+                    Triple(1.20f, stringResource(R.string.preset_xlarge), 120)
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for ((value, label, pct) in scalePresets) {
+                        val selected = kotlin.math.abs(settings.uiScale - value) < 0.011f
+                        io.github.veibai.vml.ui.common.CompactFilterPill(
+                            selected = selected,
+                            onClick = { vm.settingsStore.update { it.copy(uiScale = value) } },
+                            label = "$label $pct%"
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Slider(
+                    value = settings.uiScale.coerceIn(0.70f, 1.35f),
+                    onValueChange = { v ->
+                        val snapped = (kotlin.math.round(v * 20f) / 20f).coerceIn(0.70f, 1.35f)
+                        vm.settingsStore.update { it.copy(uiScale = snapped) }
+                    },
+                    valueRange = 0.70f..1.35f,
+                    steps = 12,
+                    modifier = Modifier.height(36.dp)
+                )
+            }
+
             // Font card
             SectionCard(title = stringResource(R.string.set_font), subtitle = stringResource(R.string.set_font_desc)) {
                 val fontName = settings.customFontPath?.let { java.io.File(it).name } ?: "悠哉.ttf (Youzai)"

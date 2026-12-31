@@ -28,6 +28,7 @@ import io.github.veibai.vml.ui.vm.LauncherViewModel
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
+    @Volatile private var lastUncleanAlertMs: Long = 0L
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrap(newBase))
@@ -53,6 +54,24 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         applyImmersiveLayout()
         InstanceRepository.get(this).syncSessionResults()
+        checkUncleanGameExit()
+    }
+
+    private fun checkUncleanGameExit() {
+        try {
+            val ev = io.github.veibai.vml.runtime.RunningGameTracker.checkAndConsumeUncleanExit(this) ?: return
+            // Only alert once per minute to avoid duplicate cards
+            val now = System.currentTimeMillis()
+            if (now - lastUncleanAlertMs < 60_000L) return
+            lastUncleanAlertMs = now
+            val summary = io.github.veibai.vml.runtime.RunningGameTracker.buildCrashReportFromDisk(ev.dataDir)
+            val brief = summary.lineSequence().filter { it.isNotBlank() }.take(10).joinToString("\n").take(700)
+            io.github.veibai.vml.ui.notify.UiNotifier.error(
+                title = getString(R.string.unclean_exit_title),
+                message = getString(R.string.unclean_exit_hint) + "\n\n" + brief,
+                durationMs = 8000L
+            )
+        } catch (_: Throwable) {}
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

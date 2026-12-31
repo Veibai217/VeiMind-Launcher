@@ -109,8 +109,13 @@ fun VmlTheme(
     }
 
     val density = LocalDensity.current
-    val scaledDensity = remember(density, s.fontScale) {
-        Density(density.density, (density.fontScale * s.fontScale).coerceIn(0.8f, 1.4f))
+    val scaledDensity = remember(density, s.fontScale, s.uiScale) {
+        // Scaling LocalDensity.density scales all dp units (cards, buttons, spacing, icons),
+        // while fontScale independently scales sp text relative to dp.
+        Density(
+            density = density.density * s.uiScale.coerceIn(0.70f, 1.35f),
+            fontScale = (density.fontScale * s.fontScale).coerceIn(0.8f, 1.4f)
+        )
     }
 
     CompositionLocalProvider(LocalDensity provides scaledDensity) {

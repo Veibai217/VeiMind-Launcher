@@ -48,32 +48,8 @@ class GameSession(private val activity: GameActivity) {
         const val EXTRA_USE_MOBILE_UI = "use_mobile_ui"
 
         /** Splits command-line argument strings preserving quoted segments ("..." or '...'). */
-        fun splitArgsPreservingQuotes(raw: String?): List<String> {
-            if (raw.isNullOrBlank()) return emptyList()
-            val out = ArrayList<String>()
-            val current = StringBuilder()
-            var inSingle = false
-            var inDouble = false
-            var hasToken = false
-            var i = 0
-            while (i < raw.length) {
-                val c = raw[i]
-                when {
-                    c == '\\' && i + 1 < raw.length && (raw[i + 1] == '"' || raw[i + 1] == '\'' || raw[i + 1] == '\\') -> {
-                        current.append(raw[i + 1]); i++; hasToken = true
-                    }
-                    c == '"' && !inSingle -> { inDouble = !inDouble; hasToken = true }
-                    c == '\'' && !inDouble -> { inSingle = !inSingle; hasToken = true }
-                    c.isWhitespace() && !inSingle && !inDouble -> {
-                        if (current.isNotEmpty() || hasToken) { out.add(current.toString()); current.setLength(0); hasToken = false }
-                    }
-                    else -> { current.append(c); hasToken = true }
-                }
-                i++
-            }
-            if (current.isNotEmpty() || hasToken) out.add(current.toString())
-            return out
-        }
+        fun splitArgsPreservingQuotes(raw: String?): List<String> =
+            io.github.veibai.vml.core.util.CommandLine.splitArgsPreservingQuotes(raw)
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -92,6 +68,9 @@ class GameSession(private val activity: GameActivity) {
 
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    private val _crashReport = MutableStateFlow<String?>(null)
+    val crashReport: StateFlow<String?> = _crashReport.asStateFlow()
 
     private val _showLogs = MutableStateFlow(false)
     val showLogs: StateFlow<Boolean> = _showLogs.asStateFlow()
@@ -146,6 +125,8 @@ class GameSession(private val activity: GameActivity) {
 
         val dataDir = activity.intent.getStringExtra(EXTRA_DATA_DIR).orEmpty()
         File(dataDir).mkdirs()
+        RunningGameTracker.clearLastReport()
+        RunningGameTracker.markRunning(appContext, activity.intent.getStringExtra(EXTRA_INSTANCE_ID).orEmpty(), Process.myPid(), dataDir)
         appendLogLocal("[VeiMind] Launch session created at ${clockFormat.format(Date())}, dataDir=$dataDir")
 
         NativeVmBridge.nativeSetListener(listener)
@@ -216,9 +197,14 @@ class GameSession(private val activity: GameActivity) {
             return
         }
 
-        val config = arrayOf(jreHome, libJvm, "$bridgeJar:$jarPath", dataDir, tmpDir, nativeDir, minHeap.toString(), maxHeap.toString())
+        val sysLocale = java.util.Locale.getDefault()
+        val config = arrayOf(
+            jreHome, libJvm, "$bridgeJar:$jarPath", dataDir, tmpDir, nativeDir,
+            minHeap.toString(), maxHeap.toString(),
+            sysLocale.language.ifBlank { "en" }, sysLocale.country.ifBlank { "US" }
+        )
 
-        val extraJvm = ArrayList(splitArgsPreservingQuotes(customJvmArgs))
+        val extraJvm = ArrayList(io.github.veibai.vml.core.util.CommandLine.sanitizeJvmArgsForJli(splitArgsPreservingQuotes(customJvmArgs)))
         if (disableAudio) extraJvm.add("-Dveimind.disableAudio=true")
 
         val gameArgs = ArrayList(splitArgsPreservingQuotes(customGameArgs))
@@ -280,6 +266,10 @@ class GameSession(private val activity: GameActivity) {
                 _lastError.value = message
                 _booting.value = false
             }
+            "crashDetail" -> {
+                _crashReport.value = message
+                _booting.value = false
+            }
             "exiting" -> {
                 appendLogLocal("[VeiMind] Graceful exit initiated by game…")
             }
@@ -291,20 +281,23 @@ class GameSession(private val activity: GameActivity) {
     }
 
     private fun onSessionFinished(exitCode: Int) {
-        if (!_running.value && _lastError.value != null) {
-            // still write session summary
-        }
         _running.value = false
         _booting.value = false
-        writeSessionFile(exitCode, null)
+        val hasError = exitCode != 0 || _lastError.value != null || _crashReport.value != null
+        writeSessionFile(exitCode, if (hasError) "game_exited_with_error" else null)
         RunningGameTracker.clear(appContext)
 
-        appendLogLocal("[VeiMind] Session ended with exitCode=$exitCode")
-        // Flush remaining logs then finish & clean disposable :game process
-        mainHandler.postDelayed({
-            activity.finish()
-            mainHandler.postDelayed({ Process.killProcess(Process.myPid()) }, 400)
-        }, 500)
+        if (!hasError) {
+            appendLogLocal("[VeiMind] Session ended cleanly (exitCode=0)")
+            mainHandler.postDelayed({
+                activity.finish()
+                mainHandler.postDelayed({ Process.killProcess(Process.myPid()) }, 400)
+            }, 400)
+        } else {
+            appendLogLocal("[VeiMind] Session ended abnormally with exitCode=$exitCode. Diagnostic report saved.")
+            _lastError.value = (_lastError.value ?: "Mindustry 异常退出 (exit code = $exitCode)") +
+                "\n已生成完整诊断报告（见下方复制按钮），请发送给开发者排查。"
+        }
     }
 
     fun requestGracefulQuit() {
@@ -364,8 +357,17 @@ class GameSession(private val activity: GameActivity) {
                     appendLine("Exit code: $exitCode (reason: $reason)")
                     appendLine("Data dir: $dataDir")
                     appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT}, ${Build.SUPPORTED_ABIS.joinToString()})")
-                    appendLine("=== Captured JVM / native stdout & stderr ===")
+                    _crashReport.value?.let {
+                        appendLine("=== HotSpot Native Crash Summary (hs_err / tail) ===")
+                        appendLine(it.take(20_000))
+                    }
+                    appendLine("=== Captured JVM / native session logs ===")
                     appendLine(logSnap)
+                    val diskReport = RunningGameTracker.buildCrashReportFromDisk(dataDir)
+                    if (diskReport.length > 200) {
+                        appendLine("=== On-disk log files (vm_stdout.log / last_log.txt) ===")
+                        appendLine(diskReport.take(40_000))
+                    }
                 }
                 File(crashDir, "veimind-last-crash.txt").writeText(diag)
             }

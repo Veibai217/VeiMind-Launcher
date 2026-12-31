@@ -4,6 +4,14 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -179,26 +187,25 @@ fun PagerBar(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().height(34.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        OutlinedButton(onClick = onPrev, enabled = hasPrevious, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-            Icon(Icons.Default.KeyboardArrowLeft, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(2.dp))
-            Text(stringResource(R.string.prev), style = MaterialTheme.typography.labelLarge)
+        CompactPagerButton(enabled = hasPrevious, onClick = onPrev) {
+            Icon(Icons.Default.KeyboardArrowLeft, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text(stringResource(R.string.prev), style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
 
         var jumpDialogOpen by remember { mutableStateOf(false) }
         Text(
             text = pageInfoText,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(6.dp))
                 .clickable { jumpDialogOpen = true }
-                .padding(vertical = 8.dp),
+                .padding(vertical = 4.dp),
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -207,7 +214,7 @@ fun PagerBar(
             var input by remember { mutableStateOf((currentPageZeroBased + 1).coerceAtLeast(1).toString()) }
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { jumpDialogOpen = false },
-                title = { Text(stringResource(R.string.versions_page_info, if (totalPages > 0) 1 else 0, totalPages, 0).substringBefore('（')) },
+                title = { Text("Jump to page") },
                 text = {
                     OutlinedTextField(
                         value = input,
@@ -230,22 +237,22 @@ fun PagerBar(
             )
         }
 
-        OutlinedButton(onClick = onNext, enabled = hasNext, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-            Text(stringResource(R.string.next), style = MaterialTheme.typography.labelLarge)
-            Spacer(modifier = Modifier.width(2.dp))
-            Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+        CompactPagerButton(enabled = hasNext, onClick = onNext) {
+            Text(stringResource(R.string.next), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(16.dp))
         }
 
         if (onPageSizeChange != null) {
             var sizeMenuOpen by remember { mutableStateOf(false) }
             Box {
-                TextButton(onClick = { sizeMenuOpen = true }) {
-                    Text(stringResource(R.string.versions_per_page, pageSize), style = MaterialTheme.typography.labelMedium)
+                CompactPagerButton(enabled = true, onClick = { sizeMenuOpen = true }) {
+                    Text("$pageSize", style = MaterialTheme.typography.labelMedium)
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(14.dp))
                 }
                 DropdownMenu(expanded = sizeMenuOpen, onDismissRequest = { sizeMenuOpen = false }) {
-                    for (sz in listOf(8, 12, 16, 24)) {
+                    for (sz in listOf(12, 24, 30, 48, 72, 96)) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.versions_per_page, sz)) },
+                            text = { Text(stringResource(R.string.versions_per_page, sz), style = MaterialTheme.typography.bodySmall) },
                             onClick = { onPageSizeChange(sz); sizeMenuOpen = false }
                         )
                     }
@@ -254,6 +261,7 @@ fun PagerBar(
         }
     }
 }
+
 
 /**
  * Generic dropdown selector built on stable DropdownMenu API.
@@ -345,4 +353,170 @@ fun android.content.Context.findActivity(): android.app.Activity? {
         ctx = ctx.baseContext
     }
     return null
+}
+
+
+/** 28.dp-high pill filter chip without M3 FilterChip minimum-height/padding bloat. */
+@Composable
+fun CompactFilterPill(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val border = if (selected) BorderStroke(0.dp, Color.Transparent) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    Surface(
+        modifier = modifier.height(28.dp),
+        shape = RoundedCornerShape(9.dp),
+        color = bg,
+        border = border,
+        contentColor = fg
+    ) {
+        Row(
+            modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** 40.dp-high search text field with fixed metrics (no default 56.dp OutlinedTextField height). */
+@Composable
+fun CompactSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.height(40.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.Search,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) {
+                    Text(
+                        placeholder,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontFamily = MaterialTheme.typography.bodyMedium.fontFamily
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (value.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier.size(26.dp).clip(CircleShape).clickable { onValueChange("") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = stringResource(R.string.clear),
+                        modifier = Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Compact action button using Surface so height can be 32~36.dp (MD3 Button enforces 40.dp minimum). */
+@Composable
+fun CompactActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = true,
+    height: Dp = 34.dp,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null
+) {
+    val container = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        primary -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        primary -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val border = if (primary) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+    Surface(
+        modifier = modifier.height(height),
+        shape = RoundedCornerShape(10.dp),
+        color = container,
+        border = border,
+        contentColor = contentColor
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(15.dp), tint = contentColor)
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelMedium, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun CompactPagerButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = Modifier.height(30.dp),
+        shape = RoundedCornerShape(15.dp),
+        color = if (enabled) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent,
+        border = BorderStroke(1.dp, if (enabled) MaterialTheme.colorScheme.outline.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        contentColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(15.dp))
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            content()
+        }
+    }
 }

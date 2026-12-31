@@ -333,18 +333,18 @@ private fun SlimHeaderBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
-                .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.safeDrawing))
-                .padding(horizontal = 8.dp),
+                .height(44.dp)
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onMenuClick) {
-                Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu), tint = MaterialTheme.colorScheme.primary)
+            IconButton(onClick = onMenuClick, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.menu), modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
             }
-            Spacer(modifier = Modifier.width(2.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = stringResource(page.titleRes),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
@@ -360,7 +360,7 @@ private fun SlimHeaderBar(
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }
             }

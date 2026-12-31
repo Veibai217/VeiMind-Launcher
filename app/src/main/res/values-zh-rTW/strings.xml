@@ -358,4 +358,20 @@
     <string name="game_hud_touch_help">單指點按/拖動 = 左鍵；雙指輕點 = 右鍵；雙指滑動 = 滾輪。</string>
     <string name="game_hud_quit_confirm">強制結束可能遺失未儲存進度，建議先使用優雅退出。</string>
     <string name="common_default_label">預設</string>
+    <string name="set_ui_scale">UI 大小（介面縮放）</string>
+    <string name="set_ui_scale_desc">整體縮放卡片、按鈕、間距與文字；調小後單屏能顯示更多內容。</string>
+    <string name="preset_compact">緊湊</string>
+    <string name="preset_small">較小</string>
+    <string name="preset_normal">標準</string>
+    <string name="preset_large">較大</string>
+    <string name="preset_xlarge">特大</string>
+    <string name="view_grid">網格</string>
+    <string name="view_list">清單</string>
+    <string name="mod_target_short">下載目標</string>
+    <string name="mod_save_to_other">儲存到手機其他位置…</string>
+    <string name="install_to_instance_prefix">安裝到：</string>
+    <string name="unclean_exit_title">檢測到上次遊戲異常退出</string>
+    <string name="unclean_exit_hint">遊戲獨立處理程序因原生崩潰或被系統終止而退出，下方已自動收集崩潰報告，可複製後發給開發者排查。</string>
+    <string name="mod_details">模組詳情</string>
+    <string name="open_repo">開啟倉庫</string>
 </resources>

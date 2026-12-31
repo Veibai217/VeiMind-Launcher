@@ -32,6 +32,9 @@
 #include <string>
 #include <vector>
 #include <atomic>
+#include <string.h>
+#include <dirent.h>
+#include <sys/time.h>
 
 #include "vml_shared.h"
 #include "jni_utf8.h"
@@ -229,18 +232,21 @@ void *art_bridge_reader_thread(void *) {
     return nullptr;
 }
 
+std::atomic<bool> g_pump_done{false};
+
 void *vm_log_pump_thread(void *arg) {
-    int readFd = (int)(intptr_t)arg;
+    // arg: pointer to heap-allocated pair<int, int> (readFd, logFdOwned)
+    int readFd = -1;
     int logFd = -1;
-    // Retrieve log path from session
-    std::string logPath = (g_session && !g_session->lastDataDir.empty())
-        ? (g_session->lastDataDir + "/vm_stdout.log") : std::string();
-    if (!logPath.empty()) {
-        logFd = open(logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (arg) {
+        int *pair = static_cast<int *>(arg);
+        readFd = pair[0];
+        logFd = pair[1];
+        delete[] pair;
     }
 
-    std::string batch;
-    batch.reserve(4096);
+    std::string lineBuf;
+    lineBuf.reserve(2048);
     char buf[4096];
     while (true) {
         ssize_t r = read(readFd, buf, sizeof(buf));
@@ -249,29 +255,136 @@ void *vm_log_pump_thread(void *arg) {
             break;
         }
         if (r == 0) break;
+
+        // 1) Immediately persist to vm_stdout.log so sudden native crashes lose nothing already read.
         if (logFd >= 0) {
             ssize_t off = 0;
             while (off < r) {
-                ssize_t w = write(logFd, buf + off, (size_t)(r - off));
-                if (w <= 0) break;
+                ssize_t w = write(logFd, buf + off, static_cast<size_t>(r - off));
+                if (w <= 0) {
+                    if (w < 0 && errno == EINTR) continue;
+                    break;
+                }
                 off += w;
             }
         }
-        batch.append(buf, (size_t)r);
-        // Emit batches on newline or when buffer is large enough
-        if (batch.find('\n') != std::string::npos || batch.size() >= 3000) {
-            __android_log_write(ANDROID_LOG_INFO, "VML-JVM", batch.c_str());
-            callArtLog(batch);
-            batch.clear();
+
+        // 2) Write to logcat with WARN level immediately so filtered LogHound exports include JVM logs.
+        std::string logChunk(buf, static_cast<size_t>(r));
+        for (char &ch : logChunk) { if (ch == '\0') ch = ' '; }
+        __android_log_write(ANDROID_LOG_WARN, "VML-JVM", logChunk.c_str());
+
+        // 3) Stream to Compose HUD in reasonably small newline batches.
+        lineBuf.append(buf, static_cast<size_t>(r));
+        if (lineBuf.size() >= 1024 || lineBuf.find('\n') != std::string::npos) {
+            callArtLog(lineBuf);
+            lineBuf.clear();
         }
     }
-    if (!batch.empty()) {
-        __android_log_write(ANDROID_LOG_INFO, "VML-JVM", batch.c_str());
-        callArtLog(batch);
+    if (!lineBuf.empty()) {
+        callArtLog(lineBuf);
     }
-    if (logFd >= 0) close(logFd);
+    if (logFd >= 0) {
+        fsync(logFd);
+        close(logFd);
+    }
     close(readFd);
+    g_pump_done.store(true);
     return nullptr;
+}
+
+// Locate the newest hs_err_pid*.log written by HotSpot VMError handler and build a readable summary.
+std::string collectJvmCrashSummary(const std::string &dataDir, const std::string &vmStdoutPath) {
+    std::string out;
+    std::string newestHsErr;
+    long newestMtime = 0;
+
+    DIR *dir = opendir(dataDir.c_str());
+    if (dir) {
+        struct dirent *ent;
+        while ((ent = readdir(dir)) != nullptr) {
+            std::string name(ent->d_name);
+            if (name.rfind("hs_err_pid", 0) == 0 && name.size() > 4 && name.substr(name.size() - 4) == ".log") {
+                std::string full = dataDir + "/" + name;
+                struct stat st{};
+                if (stat(full.c_str(), &st) == 0 && st.st_mtime >= newestMtime) {
+                    newestMtime = st.st_mtime;
+                    newestHsErr = full;
+                }
+            }
+        }
+        closedir(dir);
+    }
+
+    if (!newestHsErr.empty()) {
+        FILE *fp = fopen(newestHsErr.c_str(), "r");
+        if (fp) {
+            std::string fullText;
+            char buf[2048];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof(buf), fp)) > 0 && fullText.size() < 256 * 1024) {
+                fullText.append(buf, n);
+            }
+            fclose(fp);
+
+            out += "[HotSpot Crash Report] " + newestHsErr + "\n";
+            // Extract first ~35 lines (contains signal, pid, problematic frame, so library)
+            size_t pos = 0;
+            int lines = 0;
+            while (pos < fullText.size() && lines < 35) {
+                size_t nl = fullText.find('\n', pos);
+                std::string line = (nl == std::string::npos) ? fullText.substr(pos) : fullText.substr(pos, nl - pos);
+                out += line + "\n";
+                if (nl == std::string::npos) break;
+                pos = nl + 1;
+                lines++;
+            }
+            // Also extract the native stack frames section snippet
+            size_t framesIdx = fullText.find("Native frames:");
+            if (framesIdx != std::string::npos) {
+                out += "\n--- Native frames ---\n" + fullText.substr(framesIdx, 1500) + "\n";
+            }
+            __android_log_print(ANDROID_LOG_ERROR, "VML-Crash", "%s", out.c_str());
+
+            // Save summary into crashes/ directory for easy export from launcher
+            mkdir_p((dataDir + "/crashes").c_str());
+            FILE *sumFp = fopen((dataDir + "/crashes/vml-native-crash-latest.txt").c_str(), "w");
+            if (sumFp) {
+                fwrite(out.data(), 1, out.size(), sumFp);
+                fclose(sumFp);
+            }
+        }
+    } else {
+        // No hs_err: append tail of vm_stdout.log so Java/native errors are visible
+        FILE *fp = fopen(vmStdoutPath.c_str(), "rb");
+        if (fp) {
+            fseek(fp, 0, SEEK_END);
+            long sz = ftell(fp);
+            long start = sz > 60000 ? sz - 60000 : 0;
+            fseek(fp, start, SEEK_SET);
+            std::string tail;
+            char buf[2048];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof(buf), fp)) > 0 && tail.size() < 90000) {
+                tail.append(buf, n);
+            }
+            fclose(fp);
+            // Take last 80 lines
+            std::vector<std::string> linesVec;
+            size_t pos = 0;
+            while (pos <= tail.size()) {
+                size_t nl = tail.find('\n', pos);
+                std::string ln = (nl == std::string::npos) ? tail.substr(pos) : tail.substr(pos, nl - pos);
+                if (!ln.empty()) linesVec.push_back(ln);
+                if (nl == std::string::npos) break;
+                pos = nl + 1;
+            }
+            out += "[Last JVM output (vm_stdout.log tail)]\n";
+            size_t from = linesVec.size() > 80 ? linesVec.size() - 80 : 0;
+            for (size_t i = from; i < linesVec.size(); ++i) out += linesVec[i] + "\n";
+        }
+    }
+    return out;
 }
 
 struct JvmThreadArgs {
@@ -285,213 +398,261 @@ struct JvmThreadArgs {
     int maxHeapMb;
     std::vector<std::string> extraJvmArgs;
     std::vector<std::string> gameArgs;
+    std::string localeLang = "en";
+    std::string localeCountry = "US";
 };
 
 void *jvm_main_thread(void *raw) {
     JvmThreadArgs cfg = *static_cast<JvmThreadArgs *>(raw);
     delete static_cast<JvmThreadArgs *>(raw);
 
-    // Redirect stdout/stderr into a pipe BEFORE creating the JVM so HotSpot writes are captured.
+    // Redirect stdout/stderr into a pipe BEFORE loading HotSpot so all C/JVM writes are captured.
+    fflush(stdout);
+    fflush(stderr);
     int savedOut = dup(STDOUT_FILENO);
     int savedErr = dup(STDERR_FILENO);
     int logPipe[2];
-    if (pipe(logPipe) == 0) {
-        pthread_t pumpTid;
-        pthread_create(&pumpTid, nullptr, vm_log_pump_thread, (void *)(intptr_t)logPipe[0]);
-        pthread_detach(pumpTid);
-        dup2(logPipe[1], STDOUT_FILENO);
-        dup2(logPipe[1], STDERR_FILENO);
-        close(logPipe[1]);
-        fflush(stdout);
-        fflush(stderr);
-    }
+    pthread_t pumpTid;
+    bool pumpStarted = false;
+    std::string vmStdoutPath = cfg.dataDir + "/vm_stdout.log";
 
-    mkdir_p(cfg.dataDir);
-    mkdir_p(cfg.tmpDir);
+    mkdir_p(cfg.dataDir.c_str());
+    mkdir_p(cfg.tmpDir.c_str());
     std::string xdgDir = cfg.dataDir + "/.local/share";
-    mkdir_p(xdgDir);
+    mkdir_p(xdgDir.c_str());
+    mkdir_p((cfg.dataDir + "/crashes").c_str());
 
-    // Ensure all POSIX environment variables are set BEFORE HotSpot caches env.
-    setenv("XDG_DATA_HOME", xdgDir.c_str(), 1);
-    setenv("MINDUSTRY_DATA_DIR", cfg.dataDir.c_str(), 1);
-    std::string ldPath = cfg.jreHome + "/lib/server:" + cfg.jreHome + "/lib:" + cfg.nativeLibDir;
-    setenv("LD_LIBRARY_PATH", ldPath.c_str(), 1);
-    chdir(cfg.dataDir.c_str());
-
-    // Preload HotSpot JVM shared libraries in dependency order with RTLD_GLOBAL so
-    // internal System.loadLibrary("java"/"net"/"nio"/"zip") resolves already-loaded SONAMEs.
-    const char *relLibs[] = {
-        "lib/server/libjvm.so",
-        "lib/server/libjsig.so",
-        "lib/libverify.so",
-        "lib/libjava.so",
-        "lib/libzip.so",
-        "lib/libjimage.so",
-        "lib/libnet.so",
-        "lib/libnio.so",
-        "lib/libjli.so"
-    };
-    void *jvmHandle = nullptr;
-    for (size_t i = 0; i < sizeof(relLibs) / sizeof(relLibs[0]); ++i) {
-        std::string full = cfg.jreHome + "/" + relLibs[i];
-        void *h = dlopen(full.c_str(), RTLD_NOW | RTLD_GLOBAL);
-        if (!h) {
-            const char *err = dlerror();
-            std::string msg = std::string("dlopen failed: ") + relLibs[i] + " -> " + (err ? err : "unknown");
-            fprintf(stderr, "%s\n", msg.c_str());
-            fflush(stderr);
-            __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "%s", msg.c_str());
-            if (i == 0) {
-                callArtEvent("error", msg);
-                callArtEvent("exit", "-2");
-                if (savedOut >= 0) { dup2(savedOut, STDOUT_FILENO); close(savedOut); }
-                if (savedErr >= 0) { dup2(savedErr, STDERR_FILENO); close(savedErr); }
-                return nullptr;
-            }
-        } else if (i == 0) {
-            jvmHandle = h;
+    int logFileFd = open(vmStdoutPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (pipe(logPipe) == 0) {
+        int *pair = new int[2]{logPipe[0], logFileFd};
+        if (pthread_create(&pumpTid, nullptr, vm_log_pump_thread, pair) == 0) {
+            pumpStarted = true;
+            dup2(logPipe[1], STDOUT_FILENO);
+            dup2(logPipe[1], STDERR_FILENO);
+            close(logPipe[1]);
+        } else {
+            delete[] pair;
+            close(logPipe[0]);
+            close(logPipe[1]);
+            logPipe[1] = -1;
+            if (logFileFd >= 0) close(logFileFd);
         }
     }
 
+    auto logErrBoth = [](const std::string &msg) {
+        fprintf(stderr, "%s\n", msg.c_str());
+        fflush(stderr);
+        __android_log_print(ANDROID_LOG_ERROR, "VML-VmRunner", "%s", msg.c_str());
+    };
+
+    auto failEarly = [&](const std::string &msg, const char *codeStr) {
+        logErrBoth(msg);
+        fflush(stdout);
+        fflush(stderr);
+        if (logPipe[1] >= 0) {
+            dup2(savedOut, STDOUT_FILENO);
+            dup2(savedErr, STDERR_FILENO);
+            close(logPipe[1]);
+            if (pumpStarted) pthread_join(pumpTid, nullptr);
+        }
+        if (savedOut >= 0) close(savedOut);
+        if (savedErr >= 0) close(savedErr);
+        callArtEvent("error", msg);
+        callArtEvent("exit", codeStr);
+        return static_cast<void *>(nullptr);
+    };
+
+    // Ensure all POSIX environment variables are set BEFORE HotSpot/JLI caches env.
+    setenv("JAVA_HOME", cfg.jreHome.c_str(), 1);
+    setenv("HOME", cfg.dataDir.c_str(), 1);
+    setenv("TMPDIR", cfg.tmpDir.c_str(), 1);
+    setenv("XDG_DATA_HOME", xdgDir.c_str(), 1);
+    setenv("MINDUSTRY_DATA_DIR", cfg.dataDir.c_str(), 1);
+    setenv("ANDROID_DATA", "/data", 1);
+    setenv("USER", "veimind", 1);
+    setenv("LOGNAME", "veimind", 1);
+
+    std::string oldPath = getenv("PATH") ? getenv("PATH") : "/system/bin:/system/xbin";
+    setenv("PATH", (cfg.jreHome + "/bin:" + oldPath).c_str(), 1);
+    std::string ldPath = cfg.jreHome + "/lib/server:" + cfg.jreHome + "/lib:" + cfg.nativeLibDir +
+                         ":/system/lib64:/system/lib:/vendor/lib64:/vendor/lib";
+    setenv("LD_LIBRARY_PATH", ldPath.c_str(), 1);
+    chdir(cfg.dataDir.c_str());
+
+    // Provide a writable resolv.conf for Java InetAddress (Android has no /etc/resolv.conf).
+    std::string resolvPath = cfg.dataDir + "/.local/resolv.conf";
+    FILE *rf = fopen(resolvPath.c_str(), "w");
+    if (rf) {
+        fputs("nameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 8.8.8.8\nnameserver 1.1.1.1\n", rf);
+        fclose(rf);
+    }
+
+    // Preload JRE shared libraries with RTLD_LAZY | RTLD_GLOBAL (Zalith/Pojav approach).
+    // CRITICAL: NEVER preload libjsig.so - it interposes sigaction and corrupts ART/HotSpot signal chains.
+    std::string jliRel = "lib/libjli.so";
+    if (access((cfg.jreHome + "/" + jliRel).c_str(), F_OK) != 0) {
+        if (access((cfg.jreHome + "/lib/jli/libjli.so").c_str(), F_OK) == 0) jliRel = "lib/jli/libjli.so";
+    }
+    std::string jliFull = cfg.jreHome + "/" + jliRel;
+    std::string jvmFull = cfg.jreHome + "/lib/server/libjvm.so";
+
+    void *jliHandle = dlopen(jliFull.c_str(), RTLD_LAZY | RTLD_GLOBAL);
+    if (!jliHandle) {
+        const char *err = dlerror();
+        return failEarly(std::string("Failed to load libjli.so: ") + (err ? err : "unknown"), "-2");
+    }
+    void *jvmHandle = dlopen(jvmFull.c_str(), RTLD_LAZY | RTLD_GLOBAL);
     if (!jvmHandle) {
-        jvmHandle = dlopen(cfg.libJvmPath.c_str(), RTLD_NOW | RTLD_GLOBAL);
-    }
-    typedef jint (*CreateJavaVMFn)(JavaVM **, void **, void *);
-    CreateJavaVMFn createVm = reinterpret_cast<CreateJavaVMFn>(dlsym(jvmHandle, "JNI_CreateJavaVM"));
-    if (!createVm) {
-        callArtEvent("error", "Symbol JNI_CreateJavaVM not found in libjvm.so");
-        callArtEvent("exit", "-3");
-        return nullptr;
+        const char *err = dlerror();
+        return failEarly(std::string("Failed to load libjvm.so: ") + (err ? err : "unknown"), "-2");
     }
 
-    std::vector<std::string> optStorage;
-    optStorage.reserve(128);
-    auto addOpt = [&](const std::string &s) { optStorage.push_back(s); };
+    const char *optionalLibs[] = {
+        "lib/libverify.so", "lib/libjava.so", "lib/libzip.so",
+        "lib/libjimage.so", "lib/libnet.so", "lib/libnio.so"
+    };
+    for (size_t i = 0; i < sizeof(optionalLibs) / sizeof(optionalLibs[0]); ++i) {
+        std::string full = cfg.jreHome + "/" + optionalLibs[i];
+        if (access(full.c_str(), F_OK) == 0) {
+            void *h = dlopen(full.c_str(), RTLD_LAZY | RTLD_GLOBAL);
+            if (!h) {
+                const char *err = dlerror();
+                __android_log_print(ANDROID_LOG_WARN, "VML-VmRunner", "Optional pre-dlopen failed for %s: %s",
+                                    optionalLibs[i], err ? err : "unknown");
+            }
+        }
+    }
 
-    addOpt("-Djava.class.path=" + cfg.classpath);
-    addOpt("-Djava.home=" + cfg.jreHome);
-    addOpt("-Djava.library.path=" + cfg.jreHome + "/lib/server:" + cfg.jreHome + "/lib:" + cfg.nativeLibDir);
-    addOpt("-Djava.io.tmpdir=" + cfg.tmpDir);
-    addOpt("-Duser.home=" + cfg.dataDir);
-    addOpt("-Duser.dir=" + cfg.dataDir);
-    addOpt("-Dfile.encoding=UTF-8");
-    addOpt("-Dsun.jnu.encoding=UTF-8");
-    addOpt("-Djava.awt.headless=true");
-    addOpt("-Dnodiscord=true");
-    addOpt("-DSDL2_STATIC=true");
-    addOpt("-Dmindustry.data.dir=" + cfg.dataDir);
-    addOpt("-Dvml.nativelib=" + cfg.nativeLibDir);
+    typedef int (*JLILaunchFn)(int argc, char **argv,
+                               int jargc, const char **jargv,
+                               int appclassc, const char **appclassv,
+                               const char *fullversion, const char *dotversion,
+                               const char *pname, const char *lname,
+                               jboolean javaargs, jboolean cpwildcard,
+                               jboolean javaw, jint ergo);
+    JLILaunchFn jliLaunch = reinterpret_cast<JLILaunchFn>(dlsym(jliHandle, "JLI_Launch"));
+    if (!jliLaunch) {
+        return failEarly("Symbol JLI_Launch not found in " + jliFull, "-3");
+    }
+
+    // Clear ART signal handlers (sigchain / FaultManager) before HotSpot installs its own handlers,
+    // preventing HotSpot from chaining SIGSEGV into ART's runtime (which aborts on non-ART threads).
+    struct sigaction clean_sa;
+    memset(&clean_sa, 0, sizeof(clean_sa));
+    clean_sa.sa_flags = 0;
+    sigemptyset(&clean_sa.sa_mask);
+    for (int sigid = SIGHUP; sigid < NSIG; ++sigid) {
+        if (sigid == SIGKILL || sigid == SIGSTOP) continue;
+        clean_sa.sa_handler = (sigid == SIGSEGV) ? SIG_IGN : SIG_DFL;
+        sigaction(sigid, &clean_sa, nullptr);
+    }
+
+    std::vector<std::string> argsStorage;
+    argsStorage.reserve(128);
+    auto addArg = [&](const std::string &s) { argsStorage.push_back(s); };
+
+    // argv[0] must end with "/java" (absolute path) so Mojo JRE's SetExecname derives java.home correctly.
+    addArg(cfg.jreHome + "/bin/java");
+
+    if (cfg.minHeapMb > 0) addArg("-Xms" + std::to_string(cfg.minHeapMb) + "m");
+    addArg("-Xmx" + std::to_string(cfg.maxHeapMb > 0 ? cfg.maxHeapMb : 1024) + "m");
+    addArg("-Xss2m");
+    addArg("-XX:MaxMetaspaceSize=384m");
+    addArg("-XX:ReservedCodeCacheSize=64m");
+    addArg("-XX:-UsePerfData");
+    addArg("-XX:-UseContainerSupport");
+    long cpuCount = sysconf(_SC_NPROCESSORS_ONLN);
+    if (cpuCount <= 0) cpuCount = 4;
+    addArg("-XX:ActiveProcessorCount=" + std::to_string(cpuCount));
+
+    addArg("-Djava.home=" + cfg.jreHome);
+    addArg("-Djava.library.path=" + cfg.jreHome + "/lib/server:" + cfg.jreHome + "/lib:" + cfg.nativeLibDir);
+    addArg("-Djava.io.tmpdir=" + cfg.tmpDir);
+    addArg("-Duser.home=" + cfg.dataDir);
+    addArg("-Duser.dir=" + cfg.dataDir);
+    addArg("-Duser.language=" + (cfg.localeLang.empty() ? "en" : cfg.localeLang));
+    addArg("-Duser.country=" + (cfg.localeCountry.empty() ? "US" : cfg.localeCountry));
+    addArg("-Dfile.encoding=UTF-8");
+    addArg("-Dsun.jnu.encoding=UTF-8");
+    addArg("-Djava.awt.headless=true");
+    addArg("-Dnodiscord=true");
+    addArg("-Djdk.lang.Process.launchMechanism=FORK");
+    addArg("-Dext.net.resolvPath=" + resolvPath);
+    addArg("-Dmindustry.data.dir=" + cfg.dataDir);
+    addArg("-Dvml.nativelib=" + cfg.nativeLibDir);
 
     char numBuf[64];
     if (g_session && g_session->shm) {
-        snprintf(numBuf, sizeof(numBuf), "0x%llx", (unsigned long long)(uintptr_t)g_session->shm);
-        addOpt(std::string("-Dvml.shm=") + numBuf);
+        snprintf(numBuf, sizeof(numBuf), "0x%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_session->shm)));
+        addArg(std::string("-Dvml.shm=") + numBuf);
     }
     if (g_session) {
         snprintf(numBuf, sizeof(numBuf), "%d", g_session->vmFd);
-        addOpt(std::string("-Dvml.sock=") + numBuf);
+        addArg(std::string("-Dvml.sock=") + numBuf);
     }
 
-    if (cfg.minHeapMb > 0) {
-        addOpt("-Xms" + std::to_string(cfg.minHeapMb) + "m");
-    }
-    addOpt("-Xmx" + std::to_string(cfg.maxHeapMb > 0 ? cfg.maxHeapMb : 1024) + "m");
-    addOpt("-XX:MaxMetaspaceSize=512m");
-    long cpuCount = sysconf(_SC_NPROCESSORS_ONLN);
-    if (cpuCount > 0) addOpt("-XX:ActiveProcessorCount=" + std::to_string(cpuCount));
-    addOpt("--add-opens=java.base/java.nio=ALL-UNNAMED");
-    addOpt("--add-opens=java.base/java.lang=ALL-UNNAMED");
-    addOpt("--add-opens=java.base/sun.nio.ch=ALL-UNNAMED");
-    addOpt("--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED");
+    addArg("--add-opens=java.base/java.nio=ALL-UNNAMED");
+    addArg("--add-opens=java.base/java.lang=ALL-UNNAMED");
+    addArg("--add-opens=java.base/sun.nio.ch=ALL-UNNAMED");
+    addArg("--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED");
 
-    for (const auto &a : cfg.extraJvmArgs) {
-        if (!a.empty()) addOpt(a);
-    }
-
-    std::vector<JavaVMOption> options(optStorage.size());
-    for (size_t i = 0; i < optStorage.size(); ++i) {
-        options[i].optionString = const_cast<char *>(optStorage[i].c_str());
-        options[i].extraInfo = nullptr;
+    // Extra user JVM args (strip -cp/-classpath/-jar so main class selection stays deterministic)
+    for (size_t i = 0; i < cfg.extraJvmArgs.size(); ++i) {
+        const std::string &a = cfg.extraJvmArgs[i];
+        if (a.empty()) continue;
+        if (a == "-cp" || a == "-classpath" || a == "--class-path" || a == "-jar") {
+            ++i; // skip its value token too
+            continue;
+        }
+        addArg(a);
     }
 
-    JavaVMInitArgs vmArgs{};
-    vmArgs.version = 0x00010008; /* JNI_VERSION_1_8 (not defined by NDK jni.h) */
-    vmArgs.options = options.empty() ? nullptr : options.data();
-    vmArgs.nOptions = (jint)options.size();
-    vmArgs.ignoreUnrecognized = JNI_TRUE;
+    addArg("-cp");
+    addArg(cfg.classpath);
+    addArg("io.github.veibai.vml.bridge.GameBootstrap");
+    for (const auto &ga : cfg.gameArgs) addArg(ga);
 
-    JavaVM *gameVm = nullptr;
-    JNIEnv *gameEnv = nullptr;
+    std::vector<char *> argv(argsStorage.size());
+    for (size_t i = 0; i < argsStorage.size(); ++i) {
+        argv[i] = const_cast<char *>(argsStorage[i].c_str());
+    }
+
     callArtEvent("jvm_starting", cfg.jreHome);
-    jint res = createVm(&gameVm, (void **)&gameEnv, &vmArgs);
-
-    if (res != JNI_OK || !gameVm || !gameEnv) {
-        std::string msg = "JNI_CreateJavaVM failed with code " + std::to_string(res);
-        fprintf(stderr, "%s\n", msg.c_str());
-        fflush(stderr);
-        callArtEvent("error", msg);
-        callArtEvent("exit", "-1");
-        return nullptr;
+    fprintf(stdout, "[VeiMind] Launching via JLI_Launch (argc=%zu, java.home=%s)\n", argsStorage.size(), cfg.jreHome.c_str());
+    for (size_t i = 0; i < argsStorage.size(); ++i) {
+        fprintf(stdout, "  arg[%zu] = %s\n", i, argsStorage[i].c_str());
     }
-
-    callArtEvent("jvm_created", "");
-
-    jclass cls = gameEnv->FindClass("io/github/veibai/vml/bridge/GameBootstrap");
-    if (!cls || gameEnv->ExceptionCheck()) {
-        if (gameEnv->ExceptionCheck()) { gameEnv->ExceptionDescribe(); gameEnv->ExceptionClear(); }
-        callArtEvent("error", "GameBootstrap class not found on classpath: " + cfg.classpath);
-        callArtEvent("exit", "-4");
-        return nullptr;
-    }
-
-    jmethodID mainMid = gameEnv->GetStaticMethodID(cls, "main", "([Ljava/lang/String;)V");
-    if (!mainMid) {
-        if (gameEnv->ExceptionCheck()) { gameEnv->ExceptionDescribe(); gameEnv->ExceptionClear(); }
-        callArtEvent("error", "GameBootstrap.main([Ljava/lang/String;)V not found");
-        callArtEvent("exit", "-5");
-        return nullptr;
-    }
-
-    jclass strCls = gameEnv->FindClass("java/lang/String");
-    jobjectArray jargs = gameEnv->NewObjectArray((jsize)cfg.gameArgs.size(), strCls, nullptr);
-    for (size_t i = 0; i < cfg.gameArgs.size(); ++i) {
-        jstring s = utf8ToJstring(gameEnv, cfg.gameArgs[i].c_str(), cfg.gameArgs[i].size());
-        gameEnv->SetObjectArrayElement(jargs, (jsize)i, s);
-        gameEnv->DeleteLocalRef(s);
-    }
-
-    callArtEvent("game_starting", "");
-    fprintf(stdout, "[VeiMind] Invoking GameBootstrap.main with %zu args...\n", cfg.gameArgs.size());
     fflush(stdout);
+    __android_log_print(ANDROID_LOG_WARN, "VML-VmRunner", "Calling JLI_Launch with %zu args", argsStorage.size());
 
-    gameEnv->CallStaticVoidMethod(cls, mainMid, jargs);
+    int jliRc = jliLaunch(static_cast<int>(argsStorage.size()), argv.data(),
+                          0, nullptr, 0, nullptr,
+                          "21", "21", "java", "openjdk",
+                          JNI_FALSE, JNI_TRUE, JNI_FALSE, 0);
 
-    int exitCode = 0;
-    if (gameEnv->ExceptionCheck()) {
-        fprintf(stderr, "[VeiMind] Uncaught Java exception escaped from main():\n");
-        fflush(stderr);
-        gameEnv->ExceptionDescribe();
-        gameEnv->ExceptionClear();
-        exitCode = 1;
-    }
-
-    // Notify host from inside HotSpot side cleanly via raw socket (prevents ART callback cross-VM confusion).
-    if (g_session && g_session->vmFd >= 0) {
-        VmlMsg m{};
-        m.type = VML_MSG_GAME_EXITING;
-        write_full_fd(g_session->vmFd, &m, sizeof(m));
-    }
-
-    fprintf(stdout, "[VeiMind] GameBootstrap.main returned, exitCode=%d\n", exitCode);
     fflush(stdout);
+    fflush(stderr);
+    __android_log_print(ANDROID_LOG_WARN, "VML-VmRunner", "JLI_Launch returned exit code %d", jliRc);
 
-    if (savedOut >= 0) { dup2(savedOut, STDOUT_FILENO); close(savedOut); }
-    if (savedErr >= 0) { dup2(savedErr, STDERR_FILENO); close(savedErr); }
+    // Restore stdout/stderr and wait for log pump to flush everything to vm_stdout.log
+    if (savedOut >= 0) dup2(savedOut, STDOUT_FILENO);
+    if (savedErr >= 0) dup2(savedErr, STDERR_FILENO);
+    if (logPipe[1] >= 0) close(logPipe[1]);
+    if (pumpStarted) pthread_join(pumpTid, nullptr);
+    if (savedOut >= 0) close(savedOut);
+    if (savedErr >= 0) close(savedErr);
 
-    std::string codeStr = std::to_string(exitCode);
+    std::string crashSummary;
+    if (jliRc != 0) {
+        crashSummary = collectJvmCrashSummary(cfg.dataDir, vmStdoutPath);
+        if (!crashSummary.empty()) {
+            callArtEvent("crashDetail", crashSummary);
+        }
+    }
+
+    // Do not call exit() from native code if JLI already handled it; notify ART host cleanly.
+    std::string codeStr = std::to_string(jliRc);
     callArtEvent("exit", codeStr);
-    // Do not call DestroyJavaVM() - non-daemon threads spawned by mods can hang shutdown.
-    // The isolated :game process is terminated by GameActivity after exit is reported.
     return nullptr;
 }
 
@@ -626,6 +787,14 @@ Java_io_github_veibai_vml_runtime_NativeVmBridge_nativeStartJvm(
     args->minHeapMb = atoi(getStringArrayElement(env, config, 6).c_str());
     args->maxHeapMb = atoi(getStringArrayElement(env, config, 7).c_str());
 
+    // Optional config slots 7 = locale language, 8 = locale country
+    if (config && env->GetArrayLength(config) > 7) {
+        args->localeLang = getStringArrayElement(env, config, 7);
+    }
+    if (config && env->GetArrayLength(config) > 8) {
+        args->localeCountry = getStringArrayElement(env, config, 8);
+    }
+
     if (extraJvmArgs) {
         jsize n = env->GetArrayLength(extraJvmArgs);
         for (jsize i = 0; i < n; ++i) args->extraJvmArgs.push_back(getStringArrayElement(env, extraJvmArgs, i));
@@ -636,7 +805,12 @@ Java_io_github_veibai_vml_runtime_NativeVmBridge_nativeStartJvm(
     }
 
     pthread_t tid;
-    int rc = pthread_create(&tid, nullptr, jvm_main_thread, args);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    // 8 MB native stack for the thread calling JLI_Launch (bionic default is only 1 MB).
+    pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);
+    int rc = pthread_create(&tid, &attr, jvm_main_thread, args);
+    pthread_attr_destroy(&attr);
     if (rc != 0) {
         delete args;
         return JNI_FALSE;

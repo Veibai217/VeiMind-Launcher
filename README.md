@@ -83,7 +83,7 @@
 | **多版本管理页** | 按实例管理**模组、存档、地图、蓝图**（及玩家资料）：批量导入、单选导出原文件或多选打包 ZIP 导出、删除；模组启停直接写入 `settings.bin` 的 `mod-<name>-enabled` 键（与游戏源码完全一致）；重命名、删除实例（可选是否保留数据）、更换 JAR；玩家昵称与 UUID 编辑；数据目录支持**按实例隔离 / 全局共享 / 自定义路径**三种策略；整包 ZIP 备份与恢复（带 Zip Slip 防护）。 |
 | **运行环境页** | 自动安装 OpenJDK 17 / 21 / 25（安卓 bionic 构建）；显示内置 SDL/GL 桥接库与 ABI 状态、可用存储空间；镜像模式（自动判断 / 直连 / gh-proxy / 自定义前缀）与网络 RTT 实测检测。 |
 | **日志诊断页** | 查看启动器实时日志与每个实例的 `last_log.txt`、`vm_stdout.log` 以及 `crashes/` 崩溃日志；支持关键词过滤、复制全部、导出 `.txt` 日志文件。 |
-| **设置页** | 自定义图标（导入图片应用到应用内标识、5 种 `activity-alias` 配色预设真实切换桌面图标、固定桌面快捷方式）；主题种子色、自定义 HEX 配色、深色/浅色模式、Material You 动态取色；导入自定义字体或恢复默认悠哉字体、全局字体缩放；中文简体/中文繁体/English/跟随系统切换；默认 RAM、Java 版本、镜像前缀；GitHub Releases 自动更新检查与 APK 下载安装。 |
+| **设置页** | 自定义图标（导入图片应用到应用内标识、5 种 `activity-alias` 配色预设真实切换桌面图标、固定桌面快捷方式）；主题种子色、自定义 HEX 配色、深色/浅色模式、Material You 动态取色；导入自定义字体或恢复默认悠哉字体、**UI 大小整体缩放（0.70x~1.35x 预设与滑块）**与独立字体缩放；中文简体/中文繁体/English/跟随系统切换；默认 RAM、Java 版本、镜像前缀；GitHub Releases 自动更新检查与 APK 下载安装。 |
 | **两套通知系统** | **非下载通知**（严格不使用 Toast）：右上角滑出卡片，点击展开查看完整详情（展开时自动暂停倒计时方便阅读），卡片下方 2 秒进度条满后自动滑回。**下载通知**：顶部居中的深色“灵动岛”胶囊，显示进度环、百分比、速率、多任务 `+N` 角标，点击展开为任务列表（支持取消与失败重试），同时由前台 Service 保活防止系统杀后台。 |
 
 ---
@@ -133,7 +133,7 @@ flowchart TB
 技术栈：
 
 - **UI**：Kotlin 2.0.21 + Jetpack Compose BOM `2024.12.01` + Material 3（图标全部来自核心图标集或项目内 VectorDrawable，避免 `material-icons-extended` 带来的冗余）。
-- **JVM 运行时**：OpenJDK 17 / 21 / 25 的 Android bionic 构建（Pojav / MojoLauncher 运行时格式），通过 JNI Invocation API (`JNI_CreateJavaVM`) 内嵌于 `:game` 进程，无需 root、无需执行外部二进制文件（规避 Android 10+ 对应用私有目录 `execve` 的 SELinux 限制）。
+- **JVM 运行时**：OpenJDK 17 / 21 / 25 的 Android bionic 构建（Pojav / MojoLauncher 运行时格式），通过 OpenJDK 官方启动器接口 `libjli.so` 的 `JLI_Launch`（内部以 2MB 栈新线程调用 `JNI_CreateJavaVM`）内嵌于 `:game` 进程；启动前清理 ART 信号链、绝不加载 `libjsig.so`、以 `RTLD_LAZY | RTLD_GLOBAL` 预载核心库，无需 root、无需执行外部二进制文件（规避 Android 10+ 对应用私有目录 `execve` 的 SELinux 限制）。
 - **原生桥**：NDK 27 + CMake 交叉编译（支持 `arm64-v8a`、`armeabi-v7a`、`x86_64`）。完整可复现源码与构建脚本位于 [`bridge-native/`](bridge-native/README.md)。
 
 ---

@@ -86,7 +86,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val versionQuery = MutableStateFlow("")
     val versionFilter = MutableStateFlow("all") // all | stable | beta | installed
     val versionPage = MutableStateFlow(0)
-    val versionPageSize = MutableStateFlow(12)
+    val versionPageSize = MutableStateFlow(24)
+    val versionGridView = MutableStateFlow(true)
 
     // Mod browser filters & target
     val modQuery = MutableStateFlow("")
@@ -94,7 +95,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val modSelectedTag = MutableStateFlow<String?>(null)
     val modCompatibleOnly = MutableStateFlow(false)
     val modPage = MutableStateFlow(0)
-    val modPageSize = MutableStateFlow(10)
+    val modPageSize = MutableStateFlow(30)
 
     val modTargetInstanceId = MutableStateFlow<String?>(settingsStore.current.selectedInstanceId)
     val modDownloadToSaf = MutableStateFlow(false)
