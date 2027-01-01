@@ -63,6 +63,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.veibai.vml.BuildConfig
+import io.github.veibai.vml.ui.common.VmlCard
 import io.github.veibai.vml.R
 import io.github.veibai.vml.download.DownloadKind
 import io.github.veibai.vml.ui.LauncherPage
@@ -156,7 +157,7 @@ fun HomeScreen(
             }
 
             // 2. Hero launch card (primary visual focus)
-            Card(
+            VmlCard(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
@@ -340,7 +341,7 @@ fun HomeScreen(
             modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Card(
+            VmlCard(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
@@ -429,7 +430,7 @@ fun HomeScreen(
             }
 
             // Community & support card
-            Card(
+            VmlCard(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
