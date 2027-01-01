@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.veibai.vml.ui.common.VmlCard
 import io.github.veibai.vml.R
 import io.github.veibai.vml.core.util.ModFilter
 import io.github.veibai.vml.core.util.Pagination
@@ -395,10 +396,11 @@ private fun ModCompactCard(
 ) {
     val iconBitmap by vm.imageLoader.rememberBitmap(mod.iconUrls)
 
-    Card(
+    VmlCard(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
