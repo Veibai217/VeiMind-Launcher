@@ -116,10 +116,14 @@ data class GameInstance(
     fun jarFile(context: Context): File = File(rootDir(context), jarFileName)
 
     fun resolveDataDir(context: Context): File = when (dataPolicy) {
-        DataDirPolicy.ISOLATED -> File(rootDir(context), "data")
-        DataDirPolicy.GLOBAL -> File(context.filesDir, "global-data")
-        DataDirPolicy.CUSTOM -> if (customDataDir.isNotBlank()) File(customDataDir) else File(rootDir(context), "data")
+        DataDirPolicy.ISOLATED -> io.github.veibai.vml.data.repo.PublicDataStorage.instanceDataDir(context, id)
+        DataDirPolicy.GLOBAL -> io.github.veibai.vml.data.repo.PublicDataStorage.globalDataDir(context)
+        DataDirPolicy.CUSTOM -> if (customDataDir.isNotBlank()) File(customDataDir)
+            else io.github.veibai.vml.data.repo.PublicDataStorage.instanceDataDir(context, context.applicationContext.packageName.let { id })
     }
+
+    /** Legacy private data dir used by older launcher builds before public external migration. */
+    fun legacyPrivateDataDir(context: Context): File = File(rootDir(context), "data")
 
     val buildNumber: Double? get() = VersionUtil.extractBuildNumber(tagName)
 

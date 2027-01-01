@@ -4,6 +4,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import io.github.veibai.vml.core.prefs.VmlMotionSpec
+import io.github.veibai.vml.ui.theme.LocalVmlVisual
+import io.github.veibai.vml.ui.theme.vmlGlassDecoration
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
@@ -113,7 +117,8 @@ fun DownloadIslandHost(
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val expandedWidth = (screenWidth - 96.dp).coerceIn(320.dp, 620.dp)
 
-    val capsuleColor = Color(0xF214151A)
+    val visual = LocalVmlVisual.current
+    val capsuleColor = if (visual.hasTranslucency) Color(0xB814161E) else Color(0xF214151A)
     val onCapsule = Color(0xFFF2F4F8)
     val mutedOnCapsule = Color(0xFFB4BAC8)
 
@@ -124,14 +129,16 @@ fun DownloadIslandHost(
             .padding(top = 6.dp),
         contentAlignment = Alignment.TopCenter
     ) {
+        val islandShape = RoundedCornerShape(if (expanded) visual.sheetCornerDp else 50.dp)
         Surface(
-            shape = RoundedCornerShape(if (expanded) 28.dp else 50.dp),
+            shape = islandShape,
             color = capsuleColor,
-            shadowElevation = 14.dp,
+            shadowElevation = if (visual.hasTranslucency) 0.dp else 12.dp,
             tonalElevation = 0.dp,
             modifier = Modifier
                 .then(if (expanded) Modifier.width(expandedWidth) else Modifier.widthIn(min = 210.dp, max = 440.dp))
-                .animateContentSize(animationSpec = tween(240))
+                .animateContentSize(animationSpec = spring(dampingRatio = VmlMotionSpec.INTERACTIVE_DAMPING, stiffness = 420f))
+                .vmlGlassDecoration(islandShape)
         ) {
             if (!expanded) {
                 val primary = visibleTasks.firstOrNull { it.status == DownloadStatus.RUNNING }

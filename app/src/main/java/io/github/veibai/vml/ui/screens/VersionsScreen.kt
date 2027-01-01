@@ -60,7 +60,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.veibai.vml.ui.common.VmlCard
 import io.github.veibai.vml.R
+import io.github.veibai.vml.core.util.GameCompatibility
 import io.github.veibai.vml.core.util.Fuzzy
 import io.github.veibai.vml.core.util.Pagination
 import io.github.veibai.vml.core.util.VersionUtil
@@ -99,6 +101,7 @@ fun VersionsScreen(vm: LauncherViewModel) {
 
     val filtered = remember(listState.releases, query, filter, installedTags) {
         val base = when (filter) {
+            "compatible" -> listState.releases.filter { GameCompatibility.isReleaseTagSupported(it.tagName) }
             "stable" -> listState.releases.filter { it.isStableTag }
             "beta" -> listState.releases.filter { !it.isStableTag || it.prerelease }
             "installed" -> listState.releases.filter { r ->
@@ -167,6 +170,7 @@ fun VersionsScreen(vm: LauncherViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val filters = listOf(
+                    "compatible" to stringResource(R.string.versions_filter_compatible),
                     "all" to stringResource(R.string.versions_filter_all),
                     "stable" to stringResource(R.string.versions_filter_stable),
                     "beta" to stringResource(R.string.versions_filter_beta),
@@ -302,6 +306,15 @@ fun VersionsScreen(vm: LauncherViewModel) {
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    if (!GameCompatibility.isReleaseTagSupported(detail.tagName)) {
+                        Text(
+                            text = stringResource(R.string.versions_incompat_dialog_msg),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
                     Text(
                         text = VersionUtil.formatIsoShort(detail.publishedAt) +
                             (if (assetSize > 0) "  •  ${VersionUtil.formatBytes(assetSize)}" else "") +
@@ -318,7 +331,8 @@ fun VersionsScreen(vm: LauncherViewModel) {
             },
             confirmButton = {
                 CompactActionButton(
-                    text = stringResource(R.string.versions_download_jar),
+                    text = stringResource(if (GameCompatibility.isReleaseTagSupported(detail.tagName)) R.string.versions_download_jar else R.string.versions_unsupported_short),
+                    enabled = GameCompatibility.isReleaseTagSupported(detail.tagName),
                     onClick = { vm.installVersion(detail); detailFor = null },
                     modifier = Modifier.padding(end = 4.dp)
                 )
@@ -361,6 +375,24 @@ private fun StableBadge(stable: Boolean) {
     }
 }
 
+
+@Composable
+private fun IncompatBadge() {
+    Surface(
+        shape = RoundedCornerShape(5.dp),
+        color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+    ) {
+        Text(
+            text = stringResource(R.string.versions_unsupported_short),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.error,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+            maxLines = 1
+        )
+    }
+}
+
 /** ~84dp compact version card for 3~4 column landscape grids. */
 @Composable
 private fun VersionCompactCard(
@@ -370,13 +402,14 @@ private fun VersionCompactCard(
     onDownload: () -> Unit,
     onClickInfo: () -> Unit
 ) {
-    Card(
+    VmlCard(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (installed) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
             else MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        modifier = Modifier.fillMaxWidth().clickable { onClickInfo() }
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClickInfo
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -389,7 +422,15 @@ private fun VersionCompactCard(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
+                if (!GameCompatibility.isReleaseTagSupported(release.tagName)) {
+                    IncompatBadge()
+                } else {
+                    if (GameCompatibility.isReleaseTagSupported(release.tagName)) {
                 StableBadge(release.isStableTag)
+            } else {
+                IncompatBadge()
+            }
+                }
             }
             Spacer(modifier = Modifier.height(4.dp))
             val assetSize = release.jarAsset?.size ?: 0L
@@ -406,9 +447,12 @@ private fun VersionCompactCard(
                 if (downloading) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                 } else {
+                    val supported = GameCompatibility.isReleaseTagSupported(release.tagName)
                     CompactActionButton(
-                        text = stringResource(R.string.download),
+                        text = stringResource(if (supported) R.string.download else R.string.versions_unsupported_short),
                         onClick = onDownload,
+                        enabled = supported,
+                        primary = supported,
                         height = 30.dp,
                         modifier = Modifier
                     )
@@ -465,7 +509,14 @@ private fun VersionCompactRow(
             if (downloading) {
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
             } else {
-                CompactActionButton(text = stringResource(R.string.download), onClick = onDownload, height = 30.dp)
+                val supported = GameCompatibility.isReleaseTagSupported(release.tagName)
+                CompactActionButton(
+                    text = stringResource(if (supported) R.string.download else R.string.versions_unsupported_short),
+                    onClick = onDownload,
+                    enabled = supported,
+                    primary = supported,
+                    height = 30.dp
+                )
             }
         }
     }

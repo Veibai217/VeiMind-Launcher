@@ -3,6 +3,10 @@ package io.github.veibai.vml.ui.notify
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
+import io.github.veibai.vml.core.prefs.VmlMotionSpec
+import io.github.veibai.vml.ui.theme.LocalVmlVisual
+import io.github.veibai.vml.ui.theme.vmlGlassDecoration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -140,19 +144,27 @@ private fun NoticeCardItem(key: Long, notice: AppNotice) {
 
     AnimatedVisibility(
         visible = visible,
-        enter = slideInHorizontally(animationSpec = tween(220), initialOffsetX = { fullWidth -> fullWidth }) + fadeIn(tween(160)),
-        exit = slideOutHorizontally(animationSpec = tween(240), targetOffsetX = { fullWidth -> fullWidth + 60 }) + fadeOut(tween(200))
+        enter = slideInHorizontally(
+            animationSpec = spring(dampingRatio = VmlMotionSpec.INTERACTIVE_DAMPING, stiffness = 460f),
+            initialOffsetX = { fullWidth -> fullWidth / 2 }
+        ) + fadeIn(animationSpec = spring(dampingRatio = 1f, stiffness = 500f)),
+        exit = slideOutHorizontally(
+            animationSpec = spring(dampingRatio = 0.9f, stiffness = 500f),
+            targetOffsetX = { fullWidth -> fullWidth }
+        ) + fadeOut(animationSpec = tween(160))
     ) {
-        val shape = RoundedCornerShape(20.dp)
+        val visual = LocalVmlVisual.current
+        val shape = RoundedCornerShape(if (visual.iosStyle || visual.legacyMaterial) visual.cardCornerDp else 20.dp)
         Surface(
             shape = shape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 10.dp,
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 0.dp,
+            shadowElevation = if (visual.hasTranslucency) 0.dp else 8.dp,
+            border = if (visual.hasTranslucency) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
             modifier = Modifier
                 .widthIn(min = 270.dp, max = if (expanded) 460.dp else 320.dp)
-                .animateContentSize(animationSpec = tween(200))
+                .animateContentSize(animationSpec = spring(dampingRatio = VmlMotionSpec.STANDARD_DAMPING, stiffness = VmlMotionSpec.STANDARD_STIFFNESS))
+                .vmlGlassDecoration(shape)
         ) {
             Column(
                 modifier = Modifier

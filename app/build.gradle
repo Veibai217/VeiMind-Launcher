@@ -9,16 +9,18 @@ plugins {
 
 // ---------------------------------------------------------------------------
 // Automated version naming:
-//   release -> Official-YYYYmmdd (versionCode = YYYYmmdd)
-//   debug   -> Beta-YYYYmmdd
-// Override for reproducible CI builds via -PbuildDate=20261231
+//   release -> YYYYmmdd.<minor> (default minor = 1, e.g. 20270101.1)
+//   debug   -> Beta-YYYYmmdd.<minor>
+//   versionCode = YYYYmmdd * 100 + minor (e.g. 2027010101)
+// Override via -PbuildDate=20270101 -PversionMinor=2 or -PreleaseVersionName=20270101.1
 // ---------------------------------------------------------------------------
 def dateFormat = new SimpleDateFormat('yyyyMMdd')
 dateFormat.timeZone = TimeZone.getTimeZone('Asia/Shanghai')
 def buildDate = project.findProperty('buildDate')?.toString() ?: dateFormat.format(new Date())
-def releaseVersionName = "Official-${buildDate}"
-def betaVersionName = "Beta-${buildDate}"
-def autoVersionCode = buildDate.toInteger()
+def minorNum = (project.findProperty('versionMinor')?.toString() ?: '1').toInteger()
+def releaseVersionName = project.findProperty('releaseVersionName')?.toString() ?: "${buildDate}.${minorNum}"
+def betaVersionName = "Beta-${releaseVersionName}"
+def autoVersionCode = buildDate.toInteger() * 100 + minorNum
 
 // ---------------------------------------------------------------------------
 // Signing configuration loaded from gitignored keystore.properties.

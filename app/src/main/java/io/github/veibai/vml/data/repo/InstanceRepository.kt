@@ -30,6 +30,18 @@ class InstanceRepository(private val context: Context) {
 
     init {
         refresh()
+        // Migrate legacy private instance data to /storage/emulated/0/Android/data/<pkg> in background
+        Thread {
+            for (inst in _instances.value) {
+                migrateInstanceIfNeeded(inst)
+            }
+        }.apply { isDaemon = true; name = "vml-data-migration" }.start()
+    }
+
+    private fun migrateInstanceIfNeeded(inst: GameInstance) {
+        val target = inst.resolveDataDir(appContext)
+        val legacy = inst.legacyPrivateDataDir(appContext)
+        PublicDataStorage.migrateInstanceIfNeeded(appContext, inst.id, legacy, target)
     }
 
     fun refresh() {
@@ -190,8 +202,15 @@ class InstanceRepository(private val context: Context) {
             val inst = getInstance(id)
             if (inst != null && deleteData) {
                 // Only delete app-owned directories; never delete user custom external folders.
+                if (inst.dataPolicy == DataDirPolicy.ISOLATED) {
+                    val publicData = PublicDataStorage.instanceDataDir(appContext, inst.id)
+                    if (PublicDataStorage.isExternalPublicDir(publicData, appContext) && publicData.exists()) {
+                        publicData.deleteRecursively()
+                    }
+                }
                 val ownedData = File(inst.rootDir(appContext), "data")
                 if (ownedData.exists()) ownedData.deleteRecursively()
+                PublicDataStorage.clearMigrationFlag(appContext, inst.id)
                 inst.rootDir(appContext).deleteRecursively()
             } else if (inst != null) {
                 // Keep data on disk if user opted out, but remove JAR to free 80MB if inside root
@@ -210,6 +229,7 @@ class InstanceRepository(private val context: Context) {
      * and notifies the user instead of letting the game run with broken file access.
      */
     fun prepareWritableDataDir(instance: GameInstance): Pair<File, Boolean> {
+        migrateInstanceIfNeeded(instance)
         val resolved = instance.resolveDataDir(appContext)
         val usedFallback = mutableListOf(false)
         val dir = ensureDataDirWritable(resolved) ?: run {

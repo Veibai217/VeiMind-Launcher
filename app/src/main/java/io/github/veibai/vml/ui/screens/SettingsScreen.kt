@@ -3,6 +3,20 @@
 package io.github.veibai.vml.ui.screens
 
 import android.graphics.Color as AndroidColor
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.widthIn
+import io.github.veibai.vml.core.prefs.VisualStyleRules
+import io.github.veibai.vml.core.prefs.VmlMotionSpec
+import io.github.veibai.vml.ui.common.VmlCard
+import io.github.veibai.vml.ui.theme.LocalVmlVisual
+import io.github.veibai.vml.ui.theme.vmlBouncyClickable
+import io.github.veibai.vml.ui.theme.vmlGlassDecoration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -40,7 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import io.github.veibai.vml.ui.theme.VmlSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -54,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -77,6 +92,7 @@ import kotlin.math.round
 
 private enum class SettingsCategory(val titleRes: Int, val descRes: Int) {
     APPEARANCE(R.string.set_cat_appearance, R.string.set_cat_appearance_desc),
+    VISUAL(R.string.set_cat_visual, R.string.set_cat_visual_desc),
     FONT_LANG(R.string.set_cat_font_lang, R.string.set_cat_font_lang_desc),
     ICON(R.string.set_cat_icon, R.string.set_cat_icon_desc),
     GAME(R.string.set_cat_game, R.string.set_cat_game_desc),
@@ -118,15 +134,18 @@ fun SettingsScreen(
     var fontScaleLocal by remember(settings.fontScale) { mutableStateOf(settings.fontScale) }
     var probing by remember { mutableStateOf(false) }
 
+    val visual = LocalVmlVisual.current
+    val railShape = RoundedCornerShape(if (visual.iosStyle || visual.legacyMaterial) visual.cardCornerDp else 18.dp)
+
     Row(
         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // ================= LEFT: Section Navigation Rail =================
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = railShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.width(184.dp).fillMaxHeight()
+            modifier = Modifier.width(184.dp).fillMaxHeight().vmlGlassDecoration(railShape)
         ) {
             Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
@@ -134,10 +153,13 @@ fun SettingsScreen(
             ) {
                 for (cat in SettingsCategory.entries) {
                     val isSel = currentCat == cat
+                    val itemShape = RoundedCornerShape(if (visual.iosStyle || visual.legacyMaterial) visual.controlCornerDp + 1.dp else 12.dp)
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSel) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { selectedCat = cat.name }
+                        shape = itemShape,
+                        color = if (isSel) {
+                            if (visual.iosStyle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer
+                        } else Color.Transparent,
+                        modifier = Modifier.fillMaxWidth().clip(itemShape).vmlBouncyClickable { selectedCat = cat.name }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -149,7 +171,9 @@ fun SettingsScreen(
                                 text = stringResource(cat.titleRes),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSel) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isSel) {
+                                    if (visual.iosStyle) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
+                                } else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -189,7 +213,19 @@ fun SettingsScreen(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                when (currentCat) {
+                AnimatedContent(
+                    targetState = currentCat,
+                    transitionSpec = {
+                        val sp = spring<Float>(dampingRatio = VmlMotionSpec.STANDARD_DAMPING, stiffness = VmlMotionSpec.STANDARD_STIFFNESS)
+                        (fadeIn(animationSpec = sp) + slideInHorizontally(animationSpec = spring(dampingRatio = VmlMotionSpec.STANDARD_DAMPING, stiffness = VmlMotionSpec.STANDARD_STIFFNESS)) { fullWidth -> fullWidth / 10 }) togetherWith fadeOut(animationSpec = tween(90))
+                    },
+                    label = "settings_section_switch"
+                ) { targetCat ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                when (targetCat) {
                     SettingsCategory.APPEARANCE -> {
                         SettingsGroupCard(title = stringResource(R.string.set_ui_scale)) {
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -323,6 +359,266 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                        }
+                        SettingsGroupCard(title = stringResource(R.string.set_custom_bg_title)) {
+                            val bgFile = settings.customBackgroundPath.let { java.io.File(it) }
+                            val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) vm.importCustomBackground(uri)
+                            }
+                            SwitchSettingRow(
+                                title = stringResource(R.string.set_custom_bg_switch),
+                                subtitle = stringResource(R.string.set_custom_bg_desc),
+                                checked = settings.customBackgroundEnabled,
+                                onChange = { v ->
+                                    if (v && settings.customBackgroundPath.isBlank()) {
+                                        bgPicker.launch(arrayOf("image/*"))
+                                    } else {
+                                        vm.settingsStore.update { it.copy(customBackgroundEnabled = v) }
+                                    }
+                                }
+                            )
+                            GroupDivider()
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (bgFile.isFile) {
+                                    val bmp = remember(bgFile.absolutePath) {
+                                        runCatching {
+                                            android.graphics.BitmapFactory.decodeFile(bgFile.absolutePath)?.asImageBitmap()
+                                        }.getOrNull()
+                                    }
+                                    if (bmp != null) {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = bmp,
+                                            contentDescription = null,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                            modifier = Modifier.size(width = 96.dp, height = 54.dp).clip(RoundedCornerShape(8.dp))
+                                        )
+                                    } else {
+                                        Box(Modifier.size(width = 96.dp, height = 54.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
+                                    }
+                                } else {
+                                    Box(
+                                        Modifier.size(width = 96.dp, height = 54.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Img", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (bgFile.isFile) bgFile.name else stringResource(R.string.set_custom_bg_none),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CompactActionButton(
+                                            text = stringResource(R.string.set_custom_bg_pick),
+                                            onClick = { bgPicker.launch(arrayOf("image/*")) },
+                                            height = 30.dp
+                                        )
+                                        CompactActionButton(
+                                            text = stringResource(R.string.set_custom_bg_clear),
+                                            onClick = { vm.clearCustomBackground() },
+                                            enabled = bgFile.isFile || settings.customBackgroundEnabled,
+                                            primary = false,
+                                            height = 30.dp
+                                        )
+                                    }
+                                }
+                            }
+                            if (settings.customBackgroundEnabled && bgFile.isFile) {
+                                GroupDivider()
+                                VisualSliderRow(
+                                    label = stringResource(R.string.set_custom_bg_dim),
+                                    valueText = "${(settings.customBgDimAlpha * 100).toInt()}%",
+                                    value = settings.customBgDimAlpha,
+                                    valueRange = VisualStyleRules.CUSTOM_BG_DIM_MIN..VisualStyleRules.CUSTOM_BG_DIM_MAX,
+                                    onValueChange = { nv -> vm.settingsStore.update { it.copy(customBgDimAlpha = nv) } }
+                                )
+                                GroupDivider()
+                                VisualSliderRow(
+                                    label = stringResource(R.string.set_custom_bg_blur),
+                                    valueText = "${round(settings.customBgBlurDp).toInt()} dp",
+                                    value = settings.customBgBlurDp,
+                                    valueRange = VisualStyleRules.CUSTOM_BG_BLUR_MIN..VisualStyleRules.CUSTOM_BG_BLUR_MAX,
+                                    onValueChange = { nv -> vm.settingsStore.update { it.copy(customBgBlurDp = nv) } }
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsCategory.VISUAL -> {
+                        // Live preview card (reflects current glass/blur parameters instantly)
+                        SettingsGroupCard(title = stringResource(R.string.vs_preview_title)) {
+                            Text(
+                                text = stringResource(R.string.vs_preview_desc),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CompactFilterPill(
+                                    selected = settings.blurEnabled,
+                                    onClick = { vm.settingsStore.update { it.copy(blurEnabled = !settings.blurEnabled) } },
+                                    label = stringResource(R.string.vs_state_blur)
+                                )
+                                CompactFilterPill(
+                                    selected = settings.liquidGlassEnabled,
+                                    onClick = { vm.settingsStore.update { it.copy(liquidGlassEnabled = !settings.liquidGlassEnabled) } },
+                                    label = stringResource(R.string.vs_state_glass)
+                                )
+                                val styleLabel = when {
+                                    settings.iosStyleEnabled -> stringResource(R.string.vs_style_ios)
+                                    settings.materialLegacyStyle -> stringResource(R.string.vs_style_legacy)
+                                    else -> stringResource(R.string.vs_style_m3)
+                                }
+                                CompactFilterPill(
+                                    selected = settings.iosStyleEnabled || settings.materialLegacyStyle,
+                                    onClick = { },
+                                    label = styleLabel
+                                )
+                            }
+                        }
+
+                        // 1. Gaussian Blur (switch + adjustable parameters)
+                        SettingsGroupCard(title = stringResource(R.string.vs_blur_title)) {
+                            SwitchSettingRow(
+                                title = stringResource(R.string.vs_blur_switch),
+                                subtitle = stringResource(R.string.vs_blur_switch_desc),
+                                checked = settings.blurEnabled,
+                                onChange = { v -> vm.settingsStore.update { it.copy(blurEnabled = v) } }
+                            )
+                            if (settings.blurEnabled) {
+                                GroupDivider()
+                                VisualSliderRow(
+                                    label = stringResource(R.string.vs_blur_radius),
+                                    valueText = "${round(settings.blurRadiusDp).toInt()} dp",
+                                    value = settings.blurRadiusDp,
+                                    valueRange = VisualStyleRules.BLUR_RADIUS_MIN..VisualStyleRules.BLUR_RADIUS_MAX,
+                                    onValueChange = { nv -> vm.settingsStore.update { it.copy(blurRadiusDp = nv) } }
+                                )
+                                GroupDivider()
+                                VisualSliderRow(
+                                    label = stringResource(R.string.vs_blur_frost),
+                                    valueText = "${(settings.blurFrostAlpha * 100).toInt()}%",
+                                    value = settings.blurFrostAlpha,
+                                    valueRange = VisualStyleRules.BLUR_FROST_MIN..VisualStyleRules.BLUR_FROST_MAX,
+                                    onValueChange = { nv -> vm.settingsStore.update { it.copy(blurFrostAlpha = nv) } }
+                                )
+                                GroupDivider()
+                                VisualSliderRow(
+                                    label = stringResource(R.string.vs_blur_sat),
+                                    valueText = "${(settings.blurSaturation * 100).toInt()}%",
+                                    value = settings.blurSaturation,
+                                    valueRange = VisualStyleRules.BLUR_SAT_MIN..VisualStyleRules.BLUR_SAT_MAX,
+                                    onValueChange = { nv -> vm.settingsStore.update { it.copy(blurSaturation = nv) } }
+                                )
+                                Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                                    CompactActionButton(
+                                        text = stringResource(R.string.vs_reset_params),
+                                        onClick = {
+                                            vm.settingsStore.update {
+                                                it.copy(
+                                                    blurRadiusDp = VisualStyleRules.BLUR_RADIUS_DEFAULT,
+                                                    blurFrostAlpha = VisualStyleRules.BLUR_FROST_DEFAULT,
+                                                    blurSaturation = VisualStyleRules.BLUR_SAT_DEFAULT
+                                                )
+                                            }
+                                        },
+                                        primary = false,
+                                        height = 28.dp
+                                    )
+                                }
+                            }
+                        }
+
+                        // 2. Liquid Glass (switch + adjustable parameters)
+                        SettingsGroupCard(title = stringResource(R.string.vs_glass_title)) {
+                            SwitchSettingRow(
+                                title = stringResource(R.string.vs_glass_switch),
+                                subtitle = stringResource(R.string.vs_glass_switch_desc),
+                                checked = settings.liquidGlassEnabled,
+                                onChange = { v -> vm.settingsStore.update { it.copy(liquidGlassEnabled = v) } }
+                            )
+                            if (settings.liquidGlassEnabled) {
+                                GroupDivider()
+                                VisualSliderRow(
+                                    label = stringResource(R.string.vs_glass_tint),
+                                    valueText = "${(settings.glassTintAlpha * 100).toInt()}%",
+                                    value = settings.glassTintAlpha,
+                                    valueRange = VisualStyleRules.GLASS_TINT_MIN..VisualStyleRules.GLASS_TINT_MAX,
+                                    onValueChange = { nv -> vm.settingsStore.update { it.copy(glassTintAlpha = nv) } }
+                                )
+                                GroupDivider()
+                                VisualSliderRow(
+                                    label = stringResource(R.string.vs_glass_refraction),
+                                    valueText = "${(settings.glassRefraction * 100).toInt()}%",
+                                    value = settings.glassRefraction,
+                                    valueRange = VisualStyleRules.GLASS_REFRACTION_MIN..VisualStyleRules.GLASS_REFRACTION_MAX,
+                                    onValueChange = { nv -> vm.settingsStore.update { it.copy(glassRefraction = nv) } }
+                                )
+                                GroupDivider()
+                                VisualSliderRow(
+                                    label = stringResource(R.string.vs_glass_specular),
+                                    valueText = "${(settings.glassSpecular * 100).toInt()}%",
+                                    value = settings.glassSpecular,
+                                    valueRange = VisualStyleRules.GLASS_SPECULAR_MIN..VisualStyleRules.GLASS_SPECULAR_MAX,
+                                    onValueChange = { nv -> vm.settingsStore.update { it.copy(glassSpecular = nv) } }
+                                )
+                                Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                                    CompactActionButton(
+                                        text = stringResource(R.string.vs_reset_params),
+                                        onClick = {
+                                            vm.settingsStore.update {
+                                                it.copy(
+                                                    glassTintAlpha = VisualStyleRules.GLASS_TINT_DEFAULT,
+                                                    glassRefraction = VisualStyleRules.GLASS_REFRACTION_DEFAULT,
+                                                    glassSpecular = VisualStyleRules.GLASS_SPECULAR_DEFAULT
+                                                )
+                                            }
+                                        },
+                                        primary = false,
+                                        height = 28.dp
+                                    )
+                                }
+                            }
+                        }
+
+                        // 3 & 4. iOS UI and Google Material generation (pure switches, NO parameter sliders)
+                        SettingsGroupCard(title = stringResource(R.string.vs_ui_style_title)) {
+                            SwitchSettingRow(
+                                title = stringResource(R.string.vs_ios_switch),
+                                subtitle = stringResource(R.string.vs_ios_switch_desc),
+                                checked = settings.iosStyleEnabled,
+                                onChange = { v ->
+                                    vm.settingsStore.update {
+                                        it.copy(iosStyleEnabled = v, materialLegacyStyle = if (v) false else it.materialLegacyStyle)
+                                    }
+                                }
+                            )
+                            GroupDivider()
+                            SwitchSettingRow(
+                                title = stringResource(R.string.vs_google_switch),
+                                subtitle = stringResource(R.string.vs_google_switch_desc),
+                                checked = settings.materialLegacyStyle,
+                                onChange = { v ->
+                                    vm.settingsStore.update {
+                                        it.copy(materialLegacyStyle = v, iosStyleEnabled = if (v) false else it.iosStyleEnabled)
+                                    }
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.vs_style_mutex_note),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
 
@@ -703,6 +999,8 @@ fun SettingsScreen(
                         }
                     }
                 }
+                }
+                }
             }
         }
     }
@@ -710,12 +1008,25 @@ fun SettingsScreen(
 
 @Composable
 private fun CategoryLeadingIcon(cat: SettingsCategory, selected: Boolean) {
-    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val visual = LocalVmlVisual.current
+    val tint = if (selected && visual.iosStyle) Color.White else if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     when (cat) {
+        SettingsCategory.VISUAL -> {
+            Box(
+                Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(tint.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("✦", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = tint)
+            }
+        }
         SettingsCategory.APPEARANCE -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
+            if (selected && visual.iosStyle) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(Color.White))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
+                }
             }
         }
         SettingsCategory.FONT_LANG -> {
@@ -734,7 +1045,7 @@ private fun CategoryLeadingIcon(cat: SettingsCategory, selected: Boolean) {
 
 @Composable
 private fun SettingsGroupCard(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Card(
+    VmlCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth()
@@ -769,7 +1080,7 @@ private fun SwitchSettingRow(title: String, subtitle: String?, checked: Boolean,
             }
         }
         Spacer(modifier = Modifier.width(10.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        VmlSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -811,5 +1122,27 @@ private fun AboutInfoRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(110.dp))
         Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun VisualSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text(valueText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = { nv -> onValueChange(nv) },
+            valueRange = valueRange,
+            modifier = Modifier.height(30.dp)
+        )
     }
 }

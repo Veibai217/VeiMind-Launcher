@@ -26,7 +26,22 @@ data class AppSettings(
     val autoCheckUpdate: Boolean = true,
     val updateRepo: String = "Veibai217/VeiMind-Launcher",
     val ignoredUpdateVersion: String = "",
-    val selectedInstanceId: String? = null
+    val selectedInstanceId: String? = null,
+    // Visual upgrades (1) Gaussian blur + params, (2) Liquid Glass + params, (3) iOS UI, (4) legacy Google Material
+    val blurEnabled: Boolean = false,
+    val blurRadiusDp: Float = VisualStyleRules.BLUR_RADIUS_DEFAULT,
+    val blurFrostAlpha: Float = VisualStyleRules.BLUR_FROST_DEFAULT,
+    val blurSaturation: Float = VisualStyleRules.BLUR_SAT_DEFAULT,
+    val liquidGlassEnabled: Boolean = false,
+    val glassTintAlpha: Float = VisualStyleRules.GLASS_TINT_DEFAULT,
+    val glassRefraction: Float = VisualStyleRules.GLASS_REFRACTION_DEFAULT,
+    val glassSpecular: Float = VisualStyleRules.GLASS_SPECULAR_DEFAULT,
+    val iosStyleEnabled: Boolean = false,
+    val materialLegacyStyle: Boolean = false,
+    val customBackgroundPath: String = "",
+    val customBackgroundEnabled: Boolean = false,
+    val customBgDimAlpha: Float = VisualStyleRules.CUSTOM_BG_DIM_DEFAULT,
+    val customBgBlurDp: Float = VisualStyleRules.CUSTOM_BG_BLUR_DEFAULT
 )
 
 /**
@@ -64,8 +79,22 @@ class SettingsStore(context: Context) {
             updateRepo = prefs.getString("update_repo", "Veibai217/VeiMind-Launcher")
                 ?: "Veibai217/VeiMind-Launcher",
             ignoredUpdateVersion = prefs.getString("ignored_update", "") ?: "",
-            selectedInstanceId = prefs.getString("selected_instance", null)
-        )
+            selectedInstanceId = prefs.getString("selected_instance", null),
+            blurEnabled = prefs.getBoolean("blur_enabled", false),
+            blurRadiusDp = prefs.getFloat("blur_radius_dp", VisualStyleRules.BLUR_RADIUS_DEFAULT),
+            blurFrostAlpha = prefs.getFloat("blur_frost_alpha", VisualStyleRules.BLUR_FROST_DEFAULT),
+            blurSaturation = prefs.getFloat("blur_saturation", VisualStyleRules.BLUR_SAT_DEFAULT),
+            liquidGlassEnabled = prefs.getBoolean("liquid_glass_enabled", false),
+            glassTintAlpha = prefs.getFloat("glass_tint_alpha", VisualStyleRules.GLASS_TINT_DEFAULT),
+            glassRefraction = prefs.getFloat("glass_refraction", VisualStyleRules.GLASS_REFRACTION_DEFAULT),
+            glassSpecular = prefs.getFloat("glass_specular", VisualStyleRules.GLASS_SPECULAR_DEFAULT),
+            iosStyleEnabled = prefs.getBoolean("ios_style_enabled", false),
+            materialLegacyStyle = prefs.getBoolean("material_legacy_style", false),
+            customBackgroundPath = prefs.getString("custom_bg_path", "") ?: "",
+            customBackgroundEnabled = prefs.getBoolean("custom_bg_enabled", false),
+            customBgDimAlpha = prefs.getFloat("custom_bg_dim_alpha", VisualStyleRules.CUSTOM_BG_DIM_DEFAULT),
+            customBgBlurDp = prefs.getFloat("custom_bg_blur_dp", VisualStyleRules.CUSTOM_BG_BLUR_DEFAULT)
+        ).let(VisualStyleRules::sanitize)
     }
 
     private fun persist(s: AppSettings) {
@@ -89,12 +118,26 @@ class SettingsStore(context: Context) {
             .putString("update_repo", s.updateRepo)
             .putString("ignored_update", s.ignoredUpdateVersion)
             .putString("selected_instance", s.selectedInstanceId)
+            .putBoolean("blur_enabled", s.blurEnabled)
+            .putFloat("blur_radius_dp", s.blurRadiusDp)
+            .putFloat("blur_frost_alpha", s.blurFrostAlpha)
+            .putFloat("blur_saturation", s.blurSaturation)
+            .putBoolean("liquid_glass_enabled", s.liquidGlassEnabled)
+            .putFloat("glass_tint_alpha", s.glassTintAlpha)
+            .putFloat("glass_refraction", s.glassRefraction)
+            .putFloat("glass_specular", s.glassSpecular)
+            .putBoolean("ios_style_enabled", s.iosStyleEnabled)
+            .putBoolean("material_legacy_style", s.materialLegacyStyle)
+            .putString("custom_bg_path", s.customBackgroundPath)
+            .putBoolean("custom_bg_enabled", s.customBackgroundEnabled)
+            .putFloat("custom_bg_dim_alpha", s.customBgDimAlpha)
+            .putFloat("custom_bg_blur_dp", s.customBgBlurDp)
             .apply()
-        _state.value = s
+        _state.value = VisualStyleRules.sanitize(s)
     }
 
     fun update(transform: (AppSettings) -> AppSettings) {
-        val next = transform(_state.value)
+        val next = VisualStyleRules.sanitize(transform(_state.value))
         persist(next)
     }
 
