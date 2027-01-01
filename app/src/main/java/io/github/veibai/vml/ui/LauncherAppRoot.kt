@@ -2,6 +2,14 @@
 
 package io.github.veibai.vml.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -76,6 +84,11 @@ import io.github.veibai.vml.BuildConfig
 import io.github.veibai.vml.R
 import io.github.veibai.vml.core.util.VersionUtil
 import io.github.veibai.vml.ui.common.BrandLogo
+import io.github.veibai.vml.core.prefs.VmlMotionSpec
+import io.github.veibai.vml.ui.theme.CustomBackgroundLayer
+import io.github.veibai.vml.ui.theme.LocalVmlVisual
+import io.github.veibai.vml.ui.theme.vmlBouncyClickable
+import io.github.veibai.vml.ui.theme.vmlGlassDecoration
 import io.github.veibai.vml.ui.island.DownloadIslandHost
 import io.github.veibai.vml.ui.notify.NoticeHost
 import io.github.veibai.vml.ui.screens.EnvScreen
@@ -158,14 +171,29 @@ fun LauncherAppRoot(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val visual = LocalVmlVisual.current
+    val rootSettings by viewModel.settingsStore.state.collectAsState()
+
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        CustomBackgroundLayer(
+            path = rootSettings.customBackgroundPath,
+            enabled = rootSettings.customBackgroundEnabled,
+            dimAlpha = rootSettings.customBgDimAlpha,
+            blurDp = rootSettings.customBgBlurDp,
+            modifier = Modifier.fillMaxSize()
+        )
+
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = true,
             drawerContent = {
                 ModalDrawerSheet(
-                    drawerContainerColor = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.width(268.dp)
+                    drawerContainerColor = if (visual.hasTranslucency) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface,
+                    drawerShape = if (visual.iosStyle) RoundedCornerShape(topStart = 0.dp, topEnd = 26.dp, bottomEnd = 26.dp, bottomStart = 0.dp)
+                        else RoundedCornerShape(topStart = 0.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 0.dp),
+                    modifier = Modifier
+                        .width(272.dp)
+                        .vmlGlassDecoration(RoundedCornerShape(topStart = 0.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 0.dp))
                 ) {
                     val sheetScroll = rememberScrollState()
                     Column(
@@ -212,9 +240,15 @@ fun LauncherAppRoot(
                                     currentPage = page
                                     scope.launch { drawerState.close() }
                                 },
+                                shape = RoundedCornerShape(if (visual.iosStyle || visual.legacyMaterial) visual.controlCornerDp + 2.dp else 14.dp),
                                 icon = { Icon(page.icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                 modifier = Modifier.padding(vertical = 2.dp),
-                                colors = NavigationDrawerItemDefaults.colors()
+                                colors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = if (visual.iosStyle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedIconColor = if (visual.iosStyle) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = if (visual.iosStyle) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                                    unselectedContainerColor = Color.Transparent
+                                )
                             )
                         }
                     }
@@ -223,7 +257,7 @@ fun LauncherAppRoot(
         ) {
             Scaffold(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = if (visual.hasTranslucency) Color.Transparent else MaterialTheme.colorScheme.background,
                 topBar = {
                     SlimHeaderBar(
                         page = currentPage,
@@ -242,35 +276,48 @@ fun LauncherAppRoot(
                         .padding(innerPadding)
                         .windowInsetsPadding(WindowInsets.displayCutout)
                 ) {
-                    when (currentPage) {
-                        LauncherPage.HOME -> HomeScreen(
-                            vm = viewModel,
-                            onNavigate = { currentPage = it },
-                            onOpenUrl = onOpenUrl,
-                            onOpenPermissionSettings = onOpenPermissionSettings,
-                            onRequestNotificationPermission = {
-                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                                    notificationPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    onOpenPermissionSettings("app_details")
+                    AnimatedContent(
+                        targetState = currentPage,
+                        transitionSpec = {
+                            val springSpec = spring<Float>(
+                                dampingRatio = VmlMotionSpec.STANDARD_DAMPING,
+                                stiffness = VmlMotionSpec.STANDARD_STIFFNESS
+                            )
+                            (fadeIn(animationSpec = springSpec) + scaleIn(animationSpec = springSpec, initialScale = 0.985f)) togetherWith
+                                fadeOut(animationSpec = tween(110))
+                        },
+                        label = "launcher_page_switch"
+                    ) { targetPage ->
+                        when (targetPage) {
+                            LauncherPage.HOME -> HomeScreen(
+                                vm = viewModel,
+                                onNavigate = { currentPage = it },
+                                onOpenUrl = onOpenUrl,
+                                onOpenPermissionSettings = onOpenPermissionSettings,
+                                onRequestNotificationPermission = {
+                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        onOpenPermissionSettings("app_details")
+                                    }
                                 }
-                            }
-                        )
-                        LauncherPage.LAUNCH -> LaunchScreen(vm = viewModel, onNavigate = { currentPage = it })
-                        LauncherPage.VERSIONS -> VersionsScreen(vm = viewModel)
-                        LauncherPage.MODS -> ModsScreen(vm = viewModel)
-                        LauncherPage.INSTANCES -> InstancesScreen(vm = viewModel)
-                        LauncherPage.ENV -> EnvScreen(vm = viewModel)
-                        LauncherPage.LOGS -> LogsScreen(vm = viewModel)
-                        LauncherPage.SETTINGS -> SettingsScreen(
-                            vm = viewModel,
-                            onOpenPermissionSettings = onOpenPermissionSettings,
-                            onRequestNotificationPermission = {
-                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                                    notificationPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                                } else onOpenPermissionSettings("app_details")
-                            }
-                        )
+                            )
+                            LauncherPage.LAUNCH -> LaunchScreen(vm = viewModel, onNavigate = { currentPage = it })
+                            LauncherPage.VERSIONS -> VersionsScreen(vm = viewModel)
+                            LauncherPage.MODS -> ModsScreen(vm = viewModel)
+                            LauncherPage.INSTANCES -> InstancesScreen(vm = viewModel)
+                            LauncherPage.ENV -> EnvScreen(vm = viewModel)
+                            LauncherPage.LOGS -> LogsScreen(vm = viewModel)
+                            LauncherPage.SETTINGS -> SettingsScreen(
+                                vm = viewModel,
+                                onOpenPermissionSettings = onOpenPermissionSettings,
+                                onRequestNotificationPermission = {
+                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    } else onOpenPermissionSettings("app_details")
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -287,6 +334,9 @@ fun LauncherAppRoot(
             val info = updateState.lastResult!!
             AlertDialog(
                 onDismissRequest = { viewModel.updateChecker.dismissDialog(false) },
+                containerColor = if (visual.hasTranslucency) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(visual.sheetCornerDp),
+                modifier = Modifier.vmlGlassDecoration(RoundedCornerShape(visual.sheetCornerDp)),
                 title = { Text(stringResource(R.string.set_update_available) + " • " + info.tagName) },
                 text = {
                     Column {
@@ -325,10 +375,12 @@ private fun SlimHeaderBar(
     onMenuClick: () -> Unit,
     onJumpLaunch: (() -> Unit)?
 ) {
+    val visual = LocalVmlVisual.current
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
-        shadowElevation = 1.dp
+        color = if (visual.hasTranslucency) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = if (visual.hasTranslucency) 0.dp else 1.dp,
+        modifier = Modifier.vmlGlassDecoration(RoundedCornerShape(0.dp))
     ) {
         Row(
             modifier = Modifier
@@ -350,9 +402,9 @@ private fun SlimHeaderBar(
             )
             if (!selectedInstanceName.isNullOrBlank() && onJumpLaunch != null) {
                 Surface(
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(if (visual.iosStyle || visual.legacyMaterial) visual.controlCornerDp else 50.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.clickable { onJumpLaunch() }
+                    modifier = Modifier.vmlBouncyClickable { onJumpLaunch() }
                 ) {
                     Text(
                         text = selectedInstanceName,
