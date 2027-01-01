@@ -11,7 +11,7 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue)
 
-**Author:** Veibai · **Co-collaborator:** Kimi
+**Author:** Veibai · **Co-collaborator:** Kimi Ai
 
 </div>
 
