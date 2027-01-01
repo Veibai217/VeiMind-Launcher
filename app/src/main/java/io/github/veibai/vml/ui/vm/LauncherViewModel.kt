@@ -84,7 +84,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // Version browser filters
     val versionQuery = MutableStateFlow("")
-    val versionFilter = MutableStateFlow("all") // all | stable | beta | installed
+    val versionFilter = MutableStateFlow("compatible") // compatible | all | stable | beta | installed
     val versionPage = MutableStateFlow(0)
     val versionPageSize = MutableStateFlow(24)
     val versionGridView = MutableStateFlow(true)
@@ -148,6 +148,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun installVersion(release: GameRelease, customName: String? = null) {
+        if (!io.github.veibai.vml.core.util.GameCompatibility.isReleaseTagSupported(release.tagName)) {
+            UiNotifier.warning(
+                title = release.tagName + " · " + context.getString(R.string.versions_unsupported_short),
+                message = context.getString(R.string.versions_incompat_block_msg),
+                durationMs = 7000L
+            )
+            return
+        }
         val asset = release.jarAsset
         if (asset == null || asset.downloadUrl.isBlank()) {
             UiNotifier.warning(
@@ -343,6 +351,18 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             UiNotifier.error(
                 title = instance.displayName,
                 message = "Mindustry.jar missing in ${jar.parentFile?.absolutePath}"
+            )
+            return false
+        }
+
+        // Pre-launch engine/bridge compatibility guard (prevents cryptic NoClassDefFoundError on old jars like v58)
+        val compat = io.github.veibai.vml.core.util.GameCompatibility.checkInstanceForLaunch(jar, instance.tagName)
+        if (!compat.supported) {
+            LauncherLogBuffer.i("Launch", "Blocked incompatible game JAR for ${instance.tagName}: ${compat.reason}")
+            UiNotifier.error(
+                title = context.getString(R.string.version_incompat_dialog_title) + " · " + instance.displayName,
+                message = compat.reason,
+                durationMs = 14_000L
             )
             return false
         }
@@ -545,4 +565,44 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             }
         )
     }
+
+    fun importCustomBackground(uri: android.net.Uri) {
+        viewModelScope.launch {
+            try {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val dir = File(context.filesDir, "backgrounds").apply { mkdirs() }
+                    val tmp = File(dir, "custom_bg_import_tmp")
+                    context.contentResolver.openInputStream(uri)?.use { ins -> tmp.outputStream().use { out -> ins.copyTo(out) } }
+                        ?: throw IllegalStateException("Cannot open selected image")
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(tmp.absolutePath, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / sample > 1920 || bounds.outHeight / sample > 1920) sample *= 2
+                    val decoded = BitmapFactory.decodeFile(tmp.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                        ?: throw IllegalStateException("Invalid image selected")
+                    tmp.delete()
+                    val maxSide = maxOf(decoded.width, decoded.height)
+                    val scaled = if (maxSide > 1920) {
+                        val ratio = 1920f / maxSide
+                        Bitmap.createScaledBitmap(decoded, (decoded.width * ratio).toInt(), (decoded.height * ratio).toInt(), true)
+                    } else decoded
+                    val out = File(dir, "custom_bg.jpg")
+                    out.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    if (scaled !== decoded) decoded.recycle()
+                    decoded.recycle()
+                    out.absolutePath
+                }
+                settingsStore.update { it.copy(customBackgroundPath = result, customBackgroundEnabled = true) }
+                UiNotifier.success(context.getString(R.string.set_custom_bg_applied), durationMs = 1800L)
+            } catch (t: Throwable) {
+                UiNotifier.error(context.getString(R.string.operation_failed, t.message ?: ""))
+            }
+        }
+    }
+
+    fun clearCustomBackground() {
+        settingsStore.update { it.copy(customBackgroundEnabled = false, customBackgroundPath = "") }
+        runCatching { File(File(context.filesDir, "backgrounds"), "custom_bg.jpg").delete() }
+    }
+
 }
