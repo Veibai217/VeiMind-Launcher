@@ -1,7 +1,5 @@
 package io.github.veibai.vml.bridge;
 
-import arc.util.SharedLibraryLoader;
-
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -15,7 +13,7 @@ import java.util.List;
  * Why a bootstrap class instead of invoking {@code -jar Mindustry.jar} directly:
  * 1. Mindustry.jar bundles glibc Linux/Win/macOS native libraries (e.g. libsdl-arc64.so,
  *    libarcarm64.so) that CANNOT be dlopen'd by Android's bionic linker.
- *    By calling {@link SharedLibraryLoader#setLoaded(String)} after loading our Android
+ *    By marking our preloaded libraries via SharedLibraryLoader.setLoaded after loading our Android
  *    bionic libraries via System.load(absolutePath), Arc skips extracting glibc binaries.
  * 2. Loading everything through the system AppClassLoader guarantees HotSpot resolves
  *    JNI native methods (arc.util.Buffers, arc.graphics.Pixmap, arc.freetype.FreeType,
@@ -25,6 +23,23 @@ import java.util.List;
  */
 public final class GameBootstrap {
     private GameBootstrap(){}
+
+    /**
+     * Reflectively marks a library as already loaded in arc.util.SharedLibraryLoader so it skips
+     * extracting desktop glibc binaries. Uses reflection so older/custom JARs without this class
+     * do not fail with NoClassDefFoundError during bootstrap.
+     */
+    private static void markLibraryLoaded(String name){
+        try {
+            Class<?> cls = Class.forName("arc.util.SharedLibraryLoader", false, GameBootstrap.class.getClassLoader());
+            Method m = cls.getMethod("setLoaded", String.class);
+            m.invoke(null, name);
+        } catch (ClassNotFoundException cnfe) {
+            System.out.println("[VeiMind] arc.util.SharedLibraryLoader not present in this JAR (skipped markLoaded for " + name + ")");
+        } catch (Throwable t) {
+            System.err.println("[VeiMind] Warning: SharedLibraryLoader.setLoaded(" + name + ") failed: " + t);
+        }
+    }
 
     public static void main(String[] args){
         long t0 = System.currentTimeMillis();
@@ -49,14 +64,14 @@ public final class GameBootstrap {
 
         // 2. Load Arc core bionic natives (stb_image, Buffers memcpy/malloc, NativeUtils, SoLoud OpenSL ES).
         loadSo(new File(nativeLibDir, "libarc.so"));
-        SharedLibraryLoader.setLoaded("arc");
+        markLibraryLoaded("arc");
 
         // 3. Load FreeType bionic natives for desktop font generation.
         loadSo(new File(nativeLibDir, "libarc-freetype.so"));
-        SharedLibraryLoader.setLoaded("arc-freetype");
+        markLibraryLoaded("arc-freetype");
 
         // 4. Prevent SDL.java <clinit> from extracting desktop glibc libSDL2/libsdl-arc.
-        SharedLibraryLoader.setLoaded("sdl-arc");
+        markLibraryLoaded("sdl-arc");
 
         // 5. Ensure per-instance writable directory layout exists.
         String dataDir = System.getProperty("mindustry.data.dir");
