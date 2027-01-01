@@ -39,7 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import io.github.veibai.vml.ui.theme.VmlSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -318,7 +318,7 @@ fun LaunchScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.launch_audio), style = MaterialTheme.typography.bodyMedium)
                         }
-                        Switch(
+                        VmlSwitch(
                             checked = !current.disableAudio,
                             onCheckedChange = { enabled -> vm.instanceRepo.updateInstance(current.id) { it.copy(disableAudio = !enabled) } }
                         )
@@ -329,7 +329,7 @@ fun LaunchScreen(
                             Text(stringResource(R.string.launch_mobile_ui), style = MaterialTheme.typography.bodyMedium)
                             Text(stringResource(R.string.launch_mobile_ui_desc), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(
+                        VmlSwitch(
                             checked = current.useMobileUi,
                             onCheckedChange = { v -> vm.instanceRepo.updateInstance(current.id) { it.copy(useMobileUi = v) } }
                         )

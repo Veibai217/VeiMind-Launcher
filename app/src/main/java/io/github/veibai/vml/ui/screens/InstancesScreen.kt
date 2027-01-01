@@ -45,7 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import io.github.veibai.vml.ui.theme.VmlSwitch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -526,7 +526,7 @@ private fun InstanceDetailPane(vm: LauncherViewModel, instance: GameInstance, mo
                                 }
 
                                 if (activeCategory == InstanceFileCategory.MODS) {
-                                    Switch(
+                                    VmlSwitch(
                                         checked = item.enabled,
                                         onCheckedChange = { enabled ->
                                             scope.launch {
