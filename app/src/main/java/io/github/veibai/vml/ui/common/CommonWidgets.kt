@@ -65,9 +65,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.material3.CardColors
+import androidx.compose.material3.CardElevation
 import io.github.veibai.vml.R
 import io.github.veibai.vml.core.prefs.SettingsStore
 import io.github.veibai.vml.core.util.Pagination
+import io.github.veibai.vml.ui.theme.LocalVmlVisual
+import io.github.veibai.vml.ui.theme.vmlBouncyClickable
+import io.github.veibai.vml.ui.theme.vmlGlassDecoration
+import io.github.veibai.vml.ui.theme.vmlPressBounce
 import java.io.File
 
 /**
@@ -116,6 +124,66 @@ fun BrandLogo(
 /**
  * Tonal section card with title header and content slot.
  */
+/**
+ * Unified launcher-wide card surface.
+ * - Honors UI mode corner tokens when iOS or legacy Material style is active.
+ * - Applies translucent glass container alpha + Liquid Glass / Blur rim decoration.
+ * - Optional [onClick] enables Apple-style spring press bounce.
+ */
+@Composable
+fun VmlCard(
+    modifier: Modifier = Modifier,
+    shape: Shape? = null,
+    colors: CardColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    elevation: CardElevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val visual = LocalVmlVisual.current
+    val resolvedShape: Shape = if (visual.iosStyle || visual.legacyMaterial) visual.cardShape else (shape ?: visual.cardShape)
+
+    val finalColors = if (visual.panelContainerAlpha != null) {
+        val a = visual.panelContainerAlpha!!
+        CardDefaults.cardColors(
+            containerColor = colors.containerColor.copy(alpha = colors.containerColor.alpha.coerceAtMost(a + 0.12f).coerceIn(0.12f, a)),
+            contentColor = colors.contentColor
+        )
+    } else {
+        colors
+    }
+    val finalElevation = if (visual.hasTranslucency) CardDefaults.cardElevation(defaultElevation = 0.dp) else elevation
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val bouncyModifier = if (onClick != null) {
+        Modifier.vmlPressBounce(interactionSource = interactionSource, enabled = true)
+    } else {
+        Modifier
+    }
+    val decoModifier = modifier
+        .then(bouncyModifier)
+        .vmlGlassDecoration(resolvedShape)
+
+    if (onClick != null) {
+        Card(
+            onClick = onClick,
+            modifier = decoModifier,
+            shape = resolvedShape,
+            colors = finalColors,
+            elevation = finalElevation,
+            interactionSource = interactionSource,
+            content = content
+        )
+    } else {
+        Card(
+            modifier = decoModifier,
+            shape = resolvedShape,
+            colors = finalColors,
+            elevation = finalElevation,
+            content = content
+        )
+    }
+}
+
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
@@ -125,9 +193,10 @@ fun SectionCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
+    val visual = LocalVmlVisual.current
+    VmlCard(
         modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
+        shape = if (visual.iosStyle || visual.legacyMaterial) null else RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
@@ -364,18 +433,27 @@ fun CompactFilterPill(
     label: String,
     modifier: Modifier = Modifier
 ) {
+    val visual = LocalVmlVisual.current
+    val pillShape = RoundedCornerShape(if (visual.iosStyle || visual.legacyMaterial) visual.controlCornerDp else 9.dp)
     val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-    val fg = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    val border = if (selected) BorderStroke(0.dp, Color.Transparent) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val fg = when {
+        !selected -> MaterialTheme.colorScheme.onSurfaceVariant
+        visual.iosStyle -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    val border = when {
+        selected || visual.iosStyle -> BorderStroke(0.dp, Color.Transparent)
+        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
     Surface(
-        modifier = modifier.height(28.dp),
-        shape = RoundedCornerShape(9.dp),
+        modifier = modifier.height(28.dp).vmlGlassDecoration(pillShape),
+        shape = pillShape,
         color = bg,
         border = border,
         contentColor = fg
     ) {
         Row(
-            modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 10.dp),
+            modifier = Modifier.vmlBouncyClickable(onClick = onClick).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -391,11 +469,13 @@ fun CompactSearchField(
     placeholder: String,
     modifier: Modifier = Modifier
 ) {
+    val visual = LocalVmlVisual.current
+    val fieldShape = RoundedCornerShape(if (visual.iosStyle || visual.legacyMaterial) visual.controlCornerDp else 12.dp)
     Surface(
-        modifier = modifier.height(40.dp),
-        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.height(40.dp).vmlGlassDecoration(fieldShape),
+        shape = fieldShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (visual.hasTranslucency) 0.28f else 0.55f))
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
@@ -470,18 +550,21 @@ fun CompactActionButton(
         primary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.primary
     }
+    val visual = LocalVmlVisual.current
+    val btnCorner = if (visual.iosStyle || visual.legacyMaterial) visual.controlCornerDp else 10.dp
+    val btnShape = RoundedCornerShape(btnCorner)
     val border = if (primary) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
     Surface(
-        modifier = modifier.height(height),
-        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.height(height).vmlGlassDecoration(btnShape),
+        shape = btnShape,
         color = container,
         border = border,
         contentColor = contentColor
     ) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(enabled = enabled, onClick = onClick)
+                .clip(btnShape)
+                .vmlBouncyClickable(enabled = enabled, onClick = onClick)
                 .padding(horizontal = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
@@ -511,7 +594,7 @@ private fun CompactPagerButton(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(15.dp))
-                .clickable(enabled = enabled, onClick = onClick)
+                .vmlBouncyClickable(enabled = enabled, onClick = onClick)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
